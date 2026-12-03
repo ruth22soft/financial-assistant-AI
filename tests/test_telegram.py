@@ -1,0 +1,87 @@
+"""The Telegram bot with a fake Telegram API and a fake AI, so no network is needed."""
+import json
+from datetime import date, datetime
+
+from money_agent import config, db
+from money_agent.agent import MoneyAgent
+from money_agent.telegram_bot import TelegramBot
+from money_agent.tools import Ledger
+from test_agent_loop import FakeClient, call, completion
+
+ME = 111
+
+
+def make_bot(responses, now=datetime(2026, 11, 18, 9, 0)):
+    ledger = Ledger(db.connect(":memory:"), today=lambda: date(2026, 11, 18))
+    agent = MoneyAgent(ledger, client=FakeClient(responses), model="m")
+    sent = []
+
+    def api(method, **params):
+        sent.append((method, params))
+        return []
+
+    bot = TelegramBot(agent, str(ME), api=api, fetch_file=lambda file_id: b"\xff\xd8 fake jpeg", now=lambda: now)
+    return bot, ledger, sent
+
+
+def messages(sent):
+    return [p for m, p in sent if m == "sendMessage"]
+
+
+def text(chat_id, body):
+    return {"message": {"chat": {"id": chat_id}, "text": body}}
+
+
+def test_strangers_only_get_their_chat_id():
+    bot, _, sent = make_bot([])
+    bot.handle(text(999, "Paid 200 for a taxi"))
+    (msg,) = messages(sent)
+    assert msg["chat_id"] == "999" and "TELEGRAM_CHAT_ID=999" in msg["text"]
+
+
+def test_message_goes_to_the_agent():
+    bot, ledger, sent = make_bot([
+        completion(tool_calls=[call("c1", "add_expense", {"amount": 200, "category": "Transport"})]),
+        completion(content="Saved 200 birr."),
+    ])
+    bot.handle(text(ME, "Paid 200 for a taxi"))
+    assert messages(sent)[-1]["text"] == "Saved 200 birr."
+    assert ledger.get_spending("today")["total"] == 200
+
+
+def test_photo_is_read_as_a_receipt():
+    bot, _, sent = make_bot([completion(content="Receipt saved.")])
+    bot.handle({"message": {"chat": {"id": ME}, "caption": "work lunch",
+                            "photo": [{"file_id": "small"}, {"file_id": "big"}]}})
+    request = bot.agent.client.calls[0]["messages"][-1]["content"]
+    assert any(p["type"] == "image_url" for p in request)
+    assert messages(sent)[-1]["text"] == "Receipt saved."
+
+
+def test_delete_shows_buttons_and_approve_runs_it():
+    bot, ledger, sent = make_bot([
+        completion(tool_calls=[call("c1", "delete_expense", {"expense_id": 1})]),
+        completion(content="Tap Approve to delete it."),
+    ])
+    ledger.add_expense(200, "Transport")
+    bot.handle(text(ME, "delete the taxi"))
+    assert "reply_markup" in messages(sent)[-1]
+    bot.handle({"callback_query": {"id": "q", "data": "approve", "message": {"chat": {"id": ME}}}})
+    assert ledger.list_expenses()["expenses"] == []
+    assert messages(sent)[-1]["text"].startswith("Approved.")
+
+
+def test_daily_check_is_sent_once_after_its_time(monkeypatch):
+    monkeypatch.setattr(config, "DAILY_CHECK_AT", "20:00")
+    bot, _, sent = make_bot([completion(content="All on track.")], now=datetime(2026, 11, 18, 20, 5))
+    bot.run_schedule()
+    bot.run_schedule()  # a second poll the same evening sends nothing more
+    assert [m["text"] for m in messages(sent)] == ["All on track."]
+    assert "Daily check" in bot.agent.client.calls[0]["messages"][-1]["content"]
+
+
+def test_nothing_is_sent_before_its_time(monkeypatch):
+    monkeypatch.setattr(config, "DAILY_CHECK_AT", "20:00")
+    bot, _, sent = make_bot([], now=datetime(2026, 11, 18, 9, 0))
+    bot.run_schedule()
+    assert messages(sent) == []

@@ -1,0 +1,131 @@
+{
+ "model": "logistic regression scorecard",
+ "trained": "2026-12-03",
+ "dataset": "Statlog (German Credit Data), UCI Machine Learning Repository, CC BY 4.0",
+ "intercept": 0.6870115084851462,
+ "average_logit": 1.0499220377690084,
+ "features": {
+  "checking_account": {
+   "coefs": {
+    "overdrawn": -0.6245590154498792,
+    "low_balance": -0.32372656303222175,
+    "healthy_balance": 0.14943943507897606,
+    "no_account": 0.8005001111660869
+   },
+   "average": 0.06660011252047918
+  },
+  "credit_history": {
+   "coefs": {
+    "no_previous_loans": -0.3173285843130054,
+    "repaid_all_at_this_bank": -0.337803154557464,
+    "paying_current_loans_on_time": -0.034683259810864446,
+    "was_late_before": 0.0794350102152455,
+    "loans_elsewhere_or_past_problems": 0.6120339562290478
+   },
+   "average": 0.13868860442845846
+  },
+  "purpose": {
+   "coefs": {
+    "car": -0.09056505205371695,
+    "home_items": 0.17967396493923782,
+    "education": -0.1791871867555546,
+    "business": 0.01566591457431825,
+    "other": 0.07606632705867561
+   },
+   "average": 0.050278535722655365
+  },
+  "savings": {
+   "coefs": {
+    "unknown_or_no_savings_account": 0.32523264785713174,
+    "small": -0.3939649068973182,
+    "medium": -0.15686203402455212,
+    "large": 0.22724826082769864
+   },
+   "average": -0.16897549685388208
+  },
+  "employment": {
+   "coefs": {
+    "unemployed": -0.069982405051283,
+    "under_1_year": -0.29181746751459864,
+    "1_to_4_years": -0.11643487120927312,
+    "4_to_7_years": 0.3262375416384317,
+    "7_plus_years": 0.15365116989968303
+   },
+   "average": 0.0016361433640728288
+  },
+  "guarantor": {
+   "coefs": {
+    "none": -0.12639518497895763,
+    "co_applicant": -0.2598694497580935,
+    "guarantor": 0.38791860250001137
+   },
+   "average": -0.10512331288599577
+  },
+  "property": {
+   "coefs": {
+    "land_or_house": 0.25403444765777283,
+    "insurance_or_savings_plan": 0.007764174814315351,
+    "car_or_other": -0.007036665603401516,
+    "none": -0.253107989105726
+   },
+   "average": 0.032124199493802
+  },
+  "other_loans": {
+   "coefs": {
+    "bank": -0.17727275656590052,
+    "store_credit": -0.0751649857269568,
+    "none": 0.25409171005581743
+   },
+   "average": 0.17865698449360828
+  },
+  "housing": {
+   "coefs": {
+    "rent": -0.24987357991074072,
+    "own": 0.14687695935976297,
+    "free": 0.1046505883139378
+   },
+   "average": 0.07129816475739369
+  },
+  "loans_at_this_bank": {
+   "coefs": {
+    "one_or_none": 0.08500978365751832,
+    "two_or_more": -0.08335581589455854
+   },
+   "average": 0.023219608621906116
+  },
+  "job": {
+   "coefs": {
+    "unskilled": 0.008089698979422997,
+    "skilled": -0.03309736117730712,
+    "highly_skilled_or_self_employed": 0.026661629960845395
+   },
+   "average": -0.01510950313406646
+  },
+  "loan_length": {
+   "coefs": {
+    "up_to_12_months": 0.47679807912289524,
+    "13_to_24_months": 0.16320595940600935,
+    "25_to_36_months": -0.20424306648889462,
+    "over_36_months": -0.43410700427705007
+   },
+   "average": 0.17127409184097395
+  },
+  "repayment_burden": {
+   "coefs": {
+    "under_20_pct": 0.17556207889668357,
+    "20_to_25_pct": 0.10213351917445206,
+    "25_to_35_pct": -0.00711262470815337,
+    "over_35_pct": -0.26892900560002253
+   },
+   "average": -0.08165760308554343
+  }
+ },
+ "metrics": {
+  "scorecard_auc": 0.765,
+  "scorecard_brier": 0.171,
+  "boosting_same_features_auc": 0.749,
+  "boosting_all_20_fields_auc": 0.777,
+  "regularisation_C": 0.1,
+  "repaid_share_in_data": 0.7
+ }
+}

@@ -5,7 +5,7 @@ import pytest
 
 from money_agent import db
 from money_agent.seed import seed
-from money_agent.tools import TOOLS, Ledger, ToolError, openai_tools, run_tool
+from money_agent.tools import TOOLS, Ledger, ToolError, openai_tools, preview_tool, run_tool
 
 TODAY = date(2026, 11, 18)  # day 18 of a 30-day month, like the demo story
 
@@ -103,3 +103,36 @@ def test_seed_creates_data_and_budgets(ledger):
     report = ledger.check_budgets()
     assert len(report["budgets"]) == 6
     assert ledger.get_spending("this_month")["total"] > 0
+
+
+def test_update_expense_rejects_future_date(ledger):
+    saved = ledger.add_expense(100, "Transport")
+    with pytest.raises(ToolError, match="future"):
+        ledger.update_expense(saved["saved_expense_id"], spent_on="2026-12-01")
+
+
+def test_same_purchase_twice_is_flagged_as_duplicate(ledger):
+    ledger.add_expense(1250, "Groceries", merchant="CORNER SUPERMARKET", source="sms")
+    with pytest.raises(ToolError, match="Possible duplicate: expense #1"):
+        ledger.add_expense(1250, "Groceries", merchant="Corner Supermarket", source="receipt")
+    ledger.add_expense(1250, "Groceries", merchant="Corner Supermarket", allow_duplicate=True)
+    ledger.add_expense(80, "Food & Drinks")  # no merchant: two coffees a day are normal
+    ledger.add_expense(80, "Food & Drinks")
+    assert ledger.get_spending("today")["number_of_expenses"] == 4
+
+
+def test_delete_is_previewed_not_run(ledger):
+    saved = ledger.add_expense(350, "Food & Drinks", merchant="Habesha Restaurant")
+    output, is_error = preview_tool(ledger, "delete_expense", {"expense_id": saved["saved_expense_id"]})
+    assert not is_error and json.loads(output)["status"] == "waiting_for_user_approval"
+    assert ledger.list_expenses()["expenses"], "nothing is deleted by a preview"
+    _, is_error = preview_tool(ledger, "delete_expense", {"expense_id": 999})
+    assert is_error
+
+
+def test_forget_removes_a_memory(ledger):
+    ledger.remember("merchant:Tomoca", "usually Food & Drinks")
+    ledger.forget("merchant:Tomoca")
+    assert ledger.memories() == {}
+    with pytest.raises(ToolError):
+        ledger.forget("merchant:Tomoca")

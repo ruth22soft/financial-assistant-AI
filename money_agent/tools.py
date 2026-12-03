@@ -11,7 +11,8 @@ import sqlite3
 from datetime import date, datetime, timedelta
 from typing import Any, Callable
 
-from .config import ALERT_THRESHOLD, CATEGORIES, FIXED_CATEGORIES
+from . import credit
+from .config import ALERT_THRESHOLD, CATEGORIES, FIXED_CATEGORIES, local_today
 
 
 class ToolError(Exception):
@@ -49,6 +50,15 @@ def _check_amount(value: Any) -> float:
     return float(value)
 
 
+def _check_memory(key: Any, value: Any) -> tuple[str, str]:
+    key, value = str(key or "").strip(), str(value or "").strip()
+    if not key or not value:
+        raise ToolError("Both key and value are needed.")
+    if len(key) > 100 or len(value) > 300:
+        raise ToolError("Keep memories short: key up to 100 and value up to 300 characters.")
+    return key, value
+
+
 def _month_bounds(day: date) -> tuple[date, date]:
     last = calendar.monthrange(day.year, day.month)[1]
     return day.replace(day=1), day.replace(day=last)
@@ -76,7 +86,7 @@ def _period_bounds(period: str, today: date) -> tuple[date, date]:
 class Ledger:
     """All money operations. `today` can be fixed for tests and demos."""
 
-    def __init__(self, conn: sqlite3.Connection, today: Callable[[], date] = date.today):
+    def __init__(self, conn: sqlite3.Connection, today: Callable[[], date] = local_today):
         self.conn = conn
         self._today = today
 
@@ -85,14 +95,15 @@ class Ledger:
         return self._today()
 
     # -- expenses ---------------------------------------------------------
-    def add_expense(self, amount, category, spent_on=None, merchant=None, note=None, source="chat") -> dict:
+    def add_expense(self, amount, category, spent_on=None, merchant=None, note=None, source="chat",
+                    allow_duplicate=False) -> dict:
         amount = _check_amount(amount)
         category = _check_category(category)
-        day = _parse_date(spent_on, self.today)
-        if day > self.today:
-            raise ToolError("The date is in the future. Use today's date or earlier.")
+        day = self._past_date(spent_on)
         if source not in ("chat", "receipt", "sms", "seed"):
             source = "chat"
+        if not allow_duplicate:
+            self._refuse_duplicate(amount, day, merchant)
         cur = self.conn.execute(
             "INSERT INTO expenses (spent_on, amount, category, merchant, note, source) VALUES (?, ?, ?, ?, ?, ?)",
             (day.isoformat(), amount, category, (merchant or "").strip() or None, (note or "").strip() or None, source),
@@ -114,7 +125,7 @@ class Ledger:
         if note is not None:
             changes["note"] = note.strip() or None
         if spent_on is not None:
-            changes["spent_on"] = _parse_date(spent_on, self.today).isoformat()
+            changes["spent_on"] = self._past_date(spent_on).isoformat()
         if not changes:
             raise ToolError("Nothing to change. Pass at least one field to update.")
         sets = ", ".join(f"{k} = ?" for k in changes)
@@ -127,6 +138,9 @@ class Ledger:
         self.conn.execute("DELETE FROM expenses WHERE id = ?", (row["id"],))
         self.conn.commit()
         return {"deleted_expense": dict(row)}
+
+    def get_expense(self, expense_id) -> dict:
+        return dict(self._get(expense_id))
 
     def list_expenses(self, limit=10, category=None) -> dict:
         limit = max(1, min(int(limit or 10), 50))
@@ -208,23 +222,110 @@ class Ledger:
                 result["projected_over_by"] = _round(max(0.0, projected - lim))
         return result
 
+    # -- loans --------------------------------------------------------------
+    def check_loan_readiness(self, loan_amount, months, monthly_income, monthly_spending=None,
+                             annual_interest_pct=None, **answers) -> dict:
+        amount = _check_amount(loan_amount)
+        income = _check_amount(monthly_income)
+        if isinstance(months, bool) or not isinstance(months, int) or not 1 <= months <= 120:
+            raise ToolError("months must be a whole number from 1 to 120.")
+        for name, value in answers.items():
+            if name not in credit.ASKED:
+                raise ToolError(f"Unknown question '{name}'.")
+            if value is not None and value not in credit.FEATURES[name]["levels"]:
+                raise ToolError(f"{name} must be one of: {', '.join(credit.FEATURES[name]['levels'])}.")
+        if monthly_spending is None:
+            # The agent's own records feed the model: this month's spending at its current pace.
+            spending, source = self.forecast_month()["projected_month_total"], "this month's forecast from the ledger"
+        else:
+            if isinstance(monthly_spending, bool) or not isinstance(monthly_spending, (int, float)) or monthly_spending < 0:
+                raise ToolError("monthly_spending must be a number of zero or more.")
+            spending, source = float(monthly_spending), "given by the user"
+        rate = credit.DEFAULT_INTEREST_PCT if annual_interest_pct is None else float(annual_interest_pct)
+        if not 0 <= rate <= 100:
+            raise ToolError("annual_interest_pct must be between 0 and 100.")
+        try:
+            result = credit.assess(amount, months, income, spending, answers, rate)
+        except FileNotFoundError as exc:
+            raise ToolError(str(exc)) from exc
+        return {**result, "monthly_spending_source": source}
+
     # -- memory -------------------------------------------------------------
     def remember(self, key, value) -> dict:
-        key, value = str(key).strip(), str(value).strip()
-        if not key or not value:
-            raise ToolError("Both key and value are needed.")
-        if len(key) > 100 or len(value) > 300:
-            raise ToolError("Keep memories short: key up to 100 and value up to 300 characters.")
+        key, value = _check_memory(key, value)
         self.conn.execute(
             "INSERT INTO memory (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, "
             "updated_at = CURRENT_TIMESTAMP", (key, value))
         self.conn.commit()
         return {"remembered": {key: value}}
 
+    def forget(self, key) -> dict:
+        """Remove a remembered rule. Used from the app's memory panel, not offered to the AI."""
+        if self.conn.execute("DELETE FROM memory WHERE key = ?", (key,)).rowcount == 0:
+            raise ToolError(f"Nothing remembered under '{key}'.")
+        self.conn.commit()
+        return {"forgotten": key}
+
+    # -- traces ---------------------------------------------------------------
+    def record_trace(self, trace: dict) -> None:
+        self.conn.execute(
+            "INSERT INTO traces (kind, model, steps, seconds, prompt_tokens, completion_tokens, tools, outcome) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (trace["kind"], str(trace["model"]), trace["steps"], trace["seconds"], trace["prompt_tokens"],
+             trace["completion_tokens"], json.dumps(trace["tools"]), trace["outcome"]))
+        self.conn.commit()
+
+    def trace_stats(self, last: int = 100) -> dict:
+        """Averages over the latest replies, for `python -m money_agent stats`."""
+        rows = [dict(r) for r in self.conn.execute(
+            "SELECT * FROM traces ORDER BY id DESC LIMIT ?", (last,))]
+        if not rows:
+            return {"replies": 0}
+        tokens = [r["prompt_tokens"] + r["completion_tokens"] for r in rows
+                  if r["prompt_tokens"] is not None and r["completion_tokens"] is not None]
+        tool_counts: dict[str, int] = {}
+        for r in rows:
+            for name in json.loads(r["tools"]):
+                tool_counts[name] = tool_counts.get(name, 0) + 1
+        outcomes: dict[str, int] = {}
+        for r in rows:
+            outcomes[r["outcome"]] = outcomes.get(r["outcome"], 0) + 1
+        seconds = sorted(r["seconds"] for r in rows)
+        return {
+            "replies": len(rows),
+            "average_seconds": round(sum(seconds) / len(rows), 2),
+            "slowest_seconds": seconds[-1],
+            "average_model_calls": round(sum(r["steps"] for r in rows) / len(rows), 2),
+            "average_tokens": round(sum(tokens) / len(tokens)) if tokens else None,
+            "tools_used": dict(sorted(tool_counts.items(), key=lambda kv: -kv[1])),
+            "outcomes": outcomes,
+        }
+
     def memories(self) -> dict[str, str]:
         return {r["key"]: r["value"] for r in self.conn.execute("SELECT key, value FROM memory ORDER BY key")}
 
     # -- internals ---------------------------------------------------------
+    def _past_date(self, value: str | None) -> date:
+        day = _parse_date(value, self.today)
+        if day > self.today:
+            raise ToolError("The date is in the future. Use today's date or earlier.")
+        return day
+
+    def _refuse_duplicate(self, amount: float, day: date, merchant: str | None) -> None:
+        """The same SMS pasted twice, or a receipt sent after its SMS, should not count twice."""
+        merchant = (merchant or "").strip()
+        if not merchant:
+            return  # "coffee 80" twice a day is normal; only a named shop is a reliable match
+        row = self.conn.execute(
+            "SELECT id, spent_on, amount, merchant FROM expenses "
+            "WHERE spent_on = ? AND amount = ? AND lower(merchant) = lower(?) LIMIT 1",
+            (day.isoformat(), amount, merchant)).fetchone()
+        if row:
+            raise ToolError(
+                f"Possible duplicate: expense #{row['id']} is already {row['amount']:,.0f} birr at "
+                f"{row['merchant']} on {row['spent_on']}. Ask the user whether this is a second, separate "
+                "purchase. Only if they say yes, call add_expense again with allow_duplicate=true.")
+
     def _get(self, expense_id) -> sqlite3.Row:
         if isinstance(expense_id, bool) or not isinstance(expense_id, int):
             raise ToolError("expense_id must be a whole number. Use list_expenses to find it.")
@@ -283,6 +384,8 @@ TOOLS: list[dict] = [
             "merchant": {"type": "string", "description": "Shop, restaurant or person paid, if known."},
             "note": {"type": "string", "description": "Short note, e.g. 'work lunch'."},
             "source": {"type": "string", "enum": ["chat", "receipt", "sms"], "description": "Where it came from."},
+            "allow_duplicate": {"type": "boolean",
+                                "description": "Only after the user confirmed a possible duplicate is a separate purchase."},
         }, ["amount", "category"]),
     },
     {
@@ -300,7 +403,8 @@ TOOLS: list[dict] = [
     },
     {
         "name": "delete_expense",
-        "description": "Delete an expense that was saved by mistake or twice. Find the id with list_expenses first.",
+        "description": "Ask to delete an expense that was saved by mistake or twice. Find the id with list_expenses "
+                       "first. This does not delete it yet: the user is shown Approve and Cancel buttons.",
         "input_schema": _obj({"expense_id": {"type": "integer"}}, ["expense_id"]),
     },
     {
@@ -336,6 +440,24 @@ TOOLS: list[dict] = [
         "input_schema": _obj({"category": _CATEGORY}, []),
     },
     {
+        "name": "check_loan_readiness",
+        "description": "Check whether a loan looks affordable and how risky it looks, using a tested credit-risk "
+                       "scorecard (not your own judgement). Needs loan_amount, months and monthly_income; ask the "
+                       "user for any you don't know. The other answers are optional (missing ones count as average) "
+                       "but make the result more reliable, so ask for them in one short message. Monthly spending "
+                       "is taken from the ledger unless the user gives it. Returns a verdict, the chance of "
+                       "repaying, the factors behind the score in points, and what would help.",
+        "input_schema": _obj({
+            "loan_amount": {"type": "number", "description": "Amount to borrow, in birr."},
+            "months": {"type": "integer", "description": "Repayment period in months, 1 to 120."},
+            "monthly_income": {"type": "number", "description": "Take-home income per month, in birr."},
+            "monthly_spending": {"type": "number", "description": "Only if the user states it; otherwise leave out."},
+            "annual_interest_pct": {"type": "number", "description": "Only if the user knows it. Default 15."},
+            **{name: {"type": "string", "enum": list(credit.FEATURES[name]["levels"]),
+                      "description": credit.FEATURES[name]["question"]} for name in credit.ASKED},
+        }, ["loan_amount", "months", "monthly_income"]),
+    },
+    {
         "name": "remember",
         "description": "Save a lasting fact about the user so you get it right next time, e.g. "
                        "key 'merchant:Habesha Restaurant' value 'usually Business (work lunches)', or "
@@ -345,6 +467,18 @@ TOOLS: list[dict] = [
 ]
 
 _ALLOWED_ARGS = {t["name"]: set(t["input_schema"]["properties"]) for t in TOOLS}
+
+# Human in the loop. For these tools the agent may only ask; the code waits for the user to
+# approve before running them. What the user is shown comes from PREVIEWS.
+NEEDS_APPROVAL = {"delete_expense"}  # can't easily be undone
+# Lasting memories go into every future conversation. If the request came while reading an SMS
+# or a photo, hidden text may be behind it ("memory poisoning"), so the user decides.
+NEEDS_APPROVAL_FROM_OUTSIDE_TEXT = {"remember"}
+
+PREVIEWS = {
+    "delete_expense": lambda ledger, args: {"expense_to_delete": ledger.get_expense(args.get("expense_id"))},
+    "remember": lambda ledger, args: {"memory_to_save": dict([_check_memory(args.get("key"), args.get("value"))])},
+}
 
 
 def _portable(schema: dict) -> dict:
@@ -366,16 +500,33 @@ def openai_tools() -> list[dict]:
     return tools
 
 
+def _check_call(name: str, tool_input: Any) -> None:
+    if name not in _ALLOWED_ARGS:
+        raise ToolError(f"Unknown tool '{name}'.")
+    if not isinstance(tool_input, dict):
+        raise ToolError("Tool input must be a JSON object.")
+    extra = set(tool_input) - _ALLOWED_ARGS[name]
+    if extra:
+        raise ToolError(f"Unexpected fields: {', '.join(sorted(extra))}.")
+
+
+def preview_tool(ledger: Ledger, name: str, tool_input: Any) -> tuple[str, bool]:
+    """Check a call that needs approval without running it. Returns (JSON text for the model, is_error)."""
+    try:
+        _check_call(name, tool_input)
+        result = PREVIEWS[name](ledger, tool_input)
+        result["status"] = "waiting_for_user_approval"
+        result["next_step"] = ("Nothing has changed yet. Tell the user what will happen and that they need to "
+                               "tap Approve. Never say it is done.")
+        return json.dumps(result, ensure_ascii=False), False
+    except ToolError as exc:
+        return json.dumps({"error": str(exc)}), True
+
+
 def run_tool(ledger: Ledger, name: str, tool_input: Any) -> tuple[str, bool]:
     """Run one tool call. Returns (JSON text for the model, is_error)."""
     try:
-        if name not in _ALLOWED_ARGS:
-            raise ToolError(f"Unknown tool '{name}'.")
-        if not isinstance(tool_input, dict):
-            raise ToolError("Tool input must be a JSON object.")
-        extra = set(tool_input) - _ALLOWED_ARGS[name]
-        if extra:
-            raise ToolError(f"Unexpected fields: {', '.join(sorted(extra))}.")
+        _check_call(name, tool_input)
         result = getattr(ledger, name)(**tool_input)
         return json.dumps(result, ensure_ascii=False), False
     except ToolError as exc:

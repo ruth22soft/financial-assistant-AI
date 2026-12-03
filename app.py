@@ -6,6 +6,7 @@ Then open the address it prints (usually http://localhost:8501).
 from __future__ import annotations
 
 import html
+import json
 import os
 from datetime import date
 
@@ -55,6 +56,14 @@ st.markdown("""
   .tile { background: #F4F6FA; border-radius: 10px; padding: 10px 12px; min-width: 0; }
   .tile-label { font-size: 0.78rem; color: #4B536F; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tile-value { white-space: nowrap; font-size: 1.45rem; font-weight: 600; color: #141B36; font-variant-numeric: tabular-nums; }
+  .factor { display: grid; grid-template-columns: minmax(0, 11rem) 1fr 3rem; align-items: center; gap: 8px;
+            font-size: 0.85rem; color: #141B36; padding: 3px 0; }
+  .factor-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .factor-label small { display: block; color: #4B536F; font-size: 0.75rem; }
+  .factor-track { position: relative; height: 12px; }
+  .factor-track::before { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: #C9CEDB; }
+  .factor-bar { position: absolute; top: 0; height: 12px; }
+  .factor-value { text-align: right; font-variant-numeric: tabular-nums; color: #4B536F; }
   .action { font-family: ui-monospace, Menlo, monospace; font-size: 0.82rem; color: #4B536F; margin: 2px 0; }
 </style>
 """, unsafe_allow_html=True)
@@ -110,6 +119,8 @@ def no_key_message() -> str:
 
 def _record_action(name: str, args: dict, output: str, is_error: bool) -> None:
     st.session_state.current_actions.append((name, args, is_error))
+    if name == "check_loan_readiness" and not is_error:  # shown, with its explanation, on the dashboard
+        st.session_state.last_loan = json.loads(output)
 
 
 def run_agent(user_text: str, call, image: bytes | None = None) -> None:
@@ -118,6 +129,7 @@ def run_agent(user_text: str, call, image: bytes | None = None) -> None:
     ss.chat.append({"role": "user", "text": user_text, "image": image})
     agent = get_agent()
     ss.current_actions = []
+    trace = None
     shared = active_key()[1] == "shared"
     if agent is None:
         reply = no_key_message()
@@ -132,7 +144,18 @@ def run_agent(user_text: str, call, image: bytes | None = None) -> None:
                 reply = call(agent)
             except openai.OpenAIError as exc:
                 reply = explain(exc)
-    ss.chat.append({"role": "assistant", "text": reply, "actions": list(ss.current_actions)})
+            trace = agent.last_trace
+    ss.chat.append({"role": "assistant", "text": reply, "actions": list(ss.current_actions), "trace": trace})
+    st.rerun()
+
+
+def resolve_pending(approved: bool) -> None:
+    """The user answered the approval box: run or drop what the agent asked for."""
+    ss = st.session_state
+    ss.current_actions = []
+    result = ss.agent.resolve_pending(approved)
+    ss.chat.append({"role": "assistant", "text": ("Approved. " if approved else "Cancelled, nothing changed. ") + result,
+                    "actions": list(ss.current_actions)})
     st.rerun()
 
 
@@ -212,11 +235,14 @@ def render_sidebar() -> None:
             run_agent("Give me the weekly summary", lambda a: a.weekly_summary())
 
         st.divider()
+        render_memory()
+
+        st.divider()
         st.header("Data")
         if st.button("Load sample data", width="stretch",
                      help="Replaces everything with about six weeks of made-up spending and budgets."):
             seed(ss.ledger, reset=True)
-            ss.chat, ss.agent = [], None
+            ss.chat, ss.agent, ss.last_loan = [], None, None
             st.rerun()
         if config.DEMO_MODE:
             used = ss.ai_requests
@@ -225,6 +251,29 @@ def render_sidebar() -> None:
         else:
             st.caption(f"AI model: {config.MODEL} via {config.PROVIDER}. Data is stored on this computer in "
                        f"{config.DB_PATH.name}. Account numbers are masked before anything is sent to the AI.")
+
+
+def trace_line(t: dict) -> str:
+    """e.g. "2 model calls · 1.8 s · 1,930 tokens": what one reply cost."""
+    parts = [f"{t['steps']} model call{'s' if t['steps'] != 1 else ''}", f"{t['seconds']:.1f} s"]
+    if t.get("prompt_tokens") is not None and t.get("completion_tokens") is not None:
+        parts.append(f"{t['prompt_tokens'] + t['completion_tokens']:,} tokens")
+    return " · ".join(parts)
+
+
+def render_memory() -> None:
+    """What the agent has learned about you. It goes into every conversation, so you can remove it."""
+    ledger: Ledger = st.session_state.ledger
+    st.header("What I remember")
+    memories = ledger.memories()
+    if not memories:
+        st.caption("Nothing yet. Correct a category (\"It was a work lunch\") and the agent may save a rule.")
+    for i, (key, value) in enumerate(memories.items()):
+        text, button = st.columns([5, 2], vertical_alignment="center")
+        text.caption(f"**{key}**: {value}")
+        if button.button("Forget", key=f"forget_{i}"):
+            ledger.forget(key)
+            st.rerun()
 
 
 def render_chat() -> None:
@@ -249,6 +298,18 @@ def render_chat() -> None:
                             mark = "✕" if is_error else "→"
                             st.markdown(f'<div class="action">{mark} {html.escape(name)}({html.escape(shown)})</div>',
                                         unsafe_allow_html=True)
+                if msg.get("trace"):
+                    st.caption(trace_line(msg["trace"]))
+        if ss.agent is not None and ss.agent.pending:  # human in the loop: the agent asked, you decide
+            with st.container(border=True):
+                st.markdown("**Waiting for your approval**")
+                for action in ss.agent.pending:
+                    st.write(action["summary"])
+                approve, cancel = st.columns(2)
+                if approve.button("Approve", type="primary", width="stretch"):
+                    resolve_pending(True)
+                if cancel.button("Cancel", width="stretch"):
+                    resolve_pending(False)
     if prompt := st.chat_input("Paid 200 for a taxi"):
         run_agent(prompt, lambda a: a.ask(prompt))
 
@@ -266,6 +327,64 @@ def _meter(b: dict) -> str:
   <div class="meter-foot"><span class="status-badge"><span class="status-dot" style="background:{fill}">{icon}</span>{label}</span>
     <span>{b['used_pct']}% used · pace {b['projected_month_total']:,.0f}</span></div>
 </div>"""
+
+
+VERDICT = {  # same rule as budgets: an icon and a word, never color alone
+    "low_risk": ("#2E58CC", "✓", "Low risk"),
+    "medium_risk": ("#E8A10E", "!", "Medium risk"),
+    "high_risk": ("#D03B3B", "✕", "High risk"),
+    "not_affordable": ("#D03B3B", "✕", "Not affordable"),
+}
+HELPS, HURTS = "#2E58CC", "#D03B3B"
+
+
+def _words(key: str) -> str:
+    return key.replace("_", " ").replace(" pct", "%").capitalize()
+
+
+def _factor_row(f: dict, widest: int) -> str:
+    """One diverging bar: points that help grow right of the centre line, points that hurt grow left."""
+    half = 50 * abs(f["points"]) / widest
+    side = "left:50%;border-radius:0 4px 4px 0" if f["points"] >= 0 else "right:50%;border-radius:4px 0 0 4px"
+    color = HELPS if f["points"] >= 0 else HURTS
+    tip = f"{_words(f['factor'])}: {_words(f['answer'])}, {f['points']:+d} points"
+    return (f'<div class="factor" title="{html.escape(tip)}"><div class="factor-label">{html.escape(_words(f["factor"]))}'
+            f'<small>{html.escape(_words(f["answer"]))}</small></div>'
+            f'<div class="factor-track"><div class="factor-bar" style="{side};width:{half:.1f}%;background:{color}"></div></div>'
+            f'<div class="factor-value">{f["points"]:+d}</div></div>')
+
+
+def render_loan_check(loan: dict) -> None:
+    """The scorecard's verdict and exactly why: the explainable-AI part of the demo."""
+    color, icon, label = VERDICT[loan["verdict"]]
+    with st.container(border=True):
+        st.markdown(f"**Loan check:** {loan['loan_amount']:,} birr over {loan['months']} months")
+        st.markdown(f'<span class="status-badge"><span class="status-dot" style="background:{color}">{icon}</span>'
+                    f'{label}</span>', unsafe_allow_html=True)
+        share = loan["repayment_share_of_money_left_pct"]
+        tiles = [("Chance of repaying", f"{loan['chance_of_repaying_pct']}%"),
+                 ("Score", str(loan["score"])),
+                 ("Per month (birr)", f"{loan['monthly_repayment']:,}"),
+                 ("Of money left", f"{share}%" if share is not None else "—")]
+        st.markdown('<div class="tiles">' + "".join(
+            f'<div class="tile" title="{t}"><div class="tile-label">{t}</div><div class="tile-value">{v}</div></div>'
+            for t, v in tiles) + "</div>", unsafe_allow_html=True)
+        for rule in loan["rules_failed"]:
+            st.caption(f"Rule: {rule}")
+        if loan["factors"]:
+            st.markdown("**Why this score** · the average applicant scores 500")
+            widest = max(abs(f["points"]) for f in loan["factors"]) or 1
+            st.markdown("".join(_factor_row(f, widest) for f in loan["factors"]), unsafe_allow_html=True)
+            st.caption(f'<span style="color:{HELPS}">■</span> helps  <span style="color:{HURTS}">■</span> hurts. '
+                       "Points are exact for this model, not an estimate.", unsafe_allow_html=True)
+            with st.expander("As a table"):
+                st.dataframe([{"Factor": _words(f["factor"]), "Answer": _words(f["answer"]), "Points": f["points"]}
+                              for f in loan["factors"]], hide_index=True, width="stretch")
+        for alt in loan["what_would_help"]:
+            st.caption(f"What would help: {alt['loan_amount']:,} birr over {alt['months']} months "
+                       f"→ {VERDICT[alt['verdict']][2].lower()}, {alt['chance_of_repaying_pct']}% chance of repaying.")
+        st.caption(loan["about_the_model"] + " [Model card](https://github.com/ruth22soft/financial-assistant-AI/"
+                   "blob/main/docs/model_card.md)")
 
 
 def render_dashboard() -> None:
@@ -297,6 +416,9 @@ def render_dashboard() -> None:
             st.markdown("".join(_meter(b) for b in rows), unsafe_allow_html=True)
         else:
             st.caption("No budgets yet. Ask the assistant: “Set my food budget to 3,600”.")
+
+    if st.session_state.get("last_loan"):
+        render_loan_check(st.session_state.last_loan)
 
     st.markdown("**Recent expenses**")
     recent = ledger.list_expenses(limit=8)["expenses"]

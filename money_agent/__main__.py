@@ -5,6 +5,9 @@
     python -m money_agent chat              # talk to the assistant
     python -m money_agent daily-check       # the proactive check (schedule this daily)
     python -m money_agent weekly-summary    # the Sunday summary (schedule this weekly)
+    python -m money_agent telegram          # chat on Telegram; it also sends the checks itself
+    python -m money_agent eval              # score the agent on labelled examples (uses the AI)
+    python -m money_agent stats             # time, tokens and tools of recent replies (no AI)
 """
 from __future__ import annotations
 
@@ -116,6 +119,13 @@ def chat(agent: MoneyAgent, ledger: Ledger) -> None:
         else:
             reply = _call(agent.ask, line)
         print(_bold("assistant > ") + reply)
+        if agent.last_trace:
+            t = agent.last_trace
+            tokens = (t["prompt_tokens"] or 0) + (t["completion_tokens"] or 0)
+            print(_dim(f"   ({t['steps']} model calls, {t['seconds']:.1f} s" + (f", {tokens:,} tokens)" if tokens else ")")))
+        if agent.pending:  # human in the loop: nothing is deleted until you say yes
+            answer = input("   Approve? [y/N] ").strip().lower()
+            print(_dim("   " + agent.resolve_pending(answer in ("y", "yes"))))
 
 
 def ping() -> int:
@@ -136,9 +146,15 @@ def ping() -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="money_agent", description="AI Financial Assistant")
     parser.add_argument("command", nargs="?", default="chat",
-                        choices=["chat", "seed", "report", "daily-check", "weekly-summary", "ping"])
+                        choices=["chat", "seed", "report", "daily-check", "weekly-summary", "ping", "telegram",
+                                 "eval", "stats"])
     parser.add_argument("--reset", action="store_true", help="with seed: clear the database first")
     parser.add_argument("--quiet", action="store_true", help="hide the tool calls the agent makes")
+    parser.add_argument("--telegram", action="store_true",
+                        help="with daily-check or weekly-summary: send the result to Telegram")
+    parser.add_argument("--only", help="with eval: run only cases whose id contains this text")
+    parser.add_argument("--pause", type=float, default=4.0,
+                        help="with eval: seconds between cases, to stay under free-tier rate limits")
     args = parser.parse_args(argv)
 
     ledger = Ledger(db.connect(DB_PATH))
@@ -149,6 +165,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "report":
         print(report(ledger))
+        return 0
+    if args.command == "stats":
+        print(json.dumps(ledger.trace_stats(), indent=2, ensure_ascii=False))
         return 0
 
     if config.PROVIDER not in config.PROVIDERS and not (config.BASE_URL and config.MODEL):
@@ -161,15 +180,48 @@ def main(argv: list[str] | None = None) -> int:
     print(_dim(f"Using {config.MODEL} via {config.PROVIDER}"))
     if args.command == "ping":
         return ping()
+    if args.command == "eval":
+        return run_evals(args.only, args.pause)
+    if (args.telegram or args.command == "telegram") and not config.TELEGRAM_BOT_TOKEN:
+        print("No TELEGRAM_BOT_TOKEN. Create a bot with @BotFather in Telegram and put the token in .env.")
+        return 2
+    if args.telegram and not config.TELEGRAM_CHAT_ID:
+        print("No TELEGRAM_CHAT_ID. Run `python -m money_agent telegram` and message your bot to get it.")
+        return 2
     agent = MoneyAgent(ledger, on_tool_call=None if args.quiet else print_tool_call)
 
-    if args.command == "daily-check":
-        print(_call(agent.daily_check))
-    elif args.command == "weekly-summary":
-        print(_call(agent.weekly_summary))
+    if args.command == "telegram":
+        from .telegram_bot import TelegramBot
+        if not config.TELEGRAM_CHAT_ID:
+            print("No TELEGRAM_CHAT_ID yet: send your bot any message and it will reply with your chat id.")
+        TelegramBot(agent, config.TELEGRAM_CHAT_ID).run_forever()
+    elif args.command in ("daily-check", "weekly-summary"):
+        reply = _call(agent.daily_check if args.command == "daily-check" else agent.weekly_summary)
+        print(reply)
+        if args.telegram:
+            from .telegram_bot import send
+            send(reply)
     else:
         chat(agent, ledger)
     return 0
+
+
+def run_evals(only: str | None, pause: float) -> int:
+    from .evals import run_all, write_report
+
+    def show(r: dict) -> None:
+        print(f"{'pass' if r['passed'] else 'FAIL'}  {r['id']:<28} {r['seconds']:>5}s  {', '.join(r['tools'])}")
+        for why in r["failures"]:
+            print(_dim(f"      {why}"))
+
+    results = run_all(only, pause, on_result=show)
+    if not results:
+        print(f"No cases match '{only}'.")
+        return 2
+    write_report(results, config.MODEL)
+    passed = sum(r["passed"] for r in results)
+    print(f"\n{passed} of {len(results)} passed. Details in evals/results.md")
+    return 0 if passed == len(results) else 1
 
 
 if __name__ == "__main__":

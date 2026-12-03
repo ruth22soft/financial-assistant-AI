@@ -25,6 +25,20 @@ CREATE TABLE IF NOT EXISTS memory (
     value      TEXT NOT NULL,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- One row per reply: how long it took, how many model calls and tokens, which tools ran.
+CREATE TABLE IF NOT EXISTS traces (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at        TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    kind              TEXT    NOT NULL,   -- chat | receipt | sms | daily | weekly
+    model             TEXT    NOT NULL,
+    steps             INTEGER NOT NULL,   -- model calls in this reply
+    seconds           REAL    NOT NULL,
+    prompt_tokens     INTEGER,
+    completion_tokens INTEGER,
+    tools             TEXT    NOT NULL,   -- JSON list of tool names, in order
+    outcome           TEXT    NOT NULL    -- answered | blocked | cut_off | too_many_steps | error
+);
 """
 
 

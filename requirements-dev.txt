@@ -1,0 +1,3 @@
+-r requirements.txt
+pytest
+scikit-learn  # only to retrain the credit model: python ml/train_credit_model.py

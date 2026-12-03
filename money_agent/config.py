@@ -1,6 +1,8 @@
 """Settings, read from environment variables with sensible defaults."""
 import os
+from datetime import date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -64,11 +66,36 @@ DEMO_MAX_AI_REQUESTS = int(os.environ.get("MONEY_AGENT_DEMO_MAX_REQUESTS", "30")
 
 CURRENCY = "birr"
 
+# "Today" is the user's date, not the server's: a cloud server on UTC is still on yesterday
+# between midnight and 03:00 in Addis Ababa.
+TIMEZONE = os.environ.get("MONEY_AGENT_TIMEZONE", "Africa/Addis_Ababa")
+
+
+def now() -> datetime:
+    return datetime.now(ZoneInfo(TIMEZONE))
+
+
+def local_today() -> date:
+    return now().date()
+
 # A category is flagged once it has used this share of its monthly limit.
 ALERT_THRESHOLD = 0.8
 
 # Safety net for the agent loop: the most tool rounds allowed for one user message.
 MAX_AGENT_STEPS = 12
+
+# Short-term memory: how many recent exchanges are sent to the model. Older ones are dropped;
+# lasting facts live in the database (expenses, budgets, remembered rules) instead.
+MAX_HISTORY_TURNS = 20
+
+# ---------------------------------------------------------------- Telegram (optional)
+# Lets the agent message you first. Create a bot with @BotFather to get the token, then run
+# `python -m money_agent telegram` and send the bot any message: it replies with your chat id.
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+# When the running Telegram bot sends the proactive messages (24-hour clock, local time).
+DAILY_CHECK_AT = os.environ.get("MONEY_AGENT_DAILY_AT", "20:00")
+WEEKLY_SUMMARY_AT = os.environ.get("MONEY_AGENT_WEEKLY_AT", "18:00")  # on Sundays
 
 CATEGORIES = [
     "Food & Drinks",
