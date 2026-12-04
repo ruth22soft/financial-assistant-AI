@@ -1,4 +1,5 @@
 """The loan-readiness scorecard: exact explanations, affordability rules and the tool wrapper."""
+import json
 import math
 from datetime import date
 
@@ -76,10 +77,30 @@ def test_tool_uses_the_ledger_for_spending(monkeypatch):
     assert "savings" in out["not_answered"]
 
 
+@pytest.mark.parametrize("years, band", [
+    (0.5, "under_1_year"), (1, "1_to_4_years"), (3.9, "1_to_4_years"), (4, "4_to_7_years"),
+    (5, "4_to_7_years"), (7, "7_plus_years"), (20, "7_plus_years"),
+])
+def test_years_in_job_map_to_the_dataset_bands(years, band):
+    assert credit.employment_level(years) == band
+
+
+def test_tool_picks_the_employment_band_from_years():
+    # The model once turned "worked here 5 years" into 1_to_4_years. The code now decides.
+    ledger = Ledger(db.connect(":memory:"), today=lambda: date(2026, 11, 15))
+    output, is_error = run_tool(ledger, "check_loan_readiness",
+                                {"loan_amount": 60_000, "months": 24, "monthly_income": 35_000,
+                                 "monthly_spending": 20_000, "years_in_job": 5, "employment": "1_to_4_years"})
+    assert not is_error
+    employment = next(f for f in json.loads(output)["factors"] if f["factor"] == "employment")
+    assert employment["answer"] == "4_to_7_years"
+
+
 @pytest.mark.parametrize("args, message", [
     ({"loan_amount": 1000, "months": 0, "monthly_income": 5000}, "1 to 120"),
     ({"loan_amount": 1000, "months": 12, "monthly_income": 5000, "savings": "lots"}, "savings must be one of"),
     ({"loan_amount": 1000, "months": 12, "monthly_income": 5000, "age": "30"}, "Unexpected fields"),
+    ({"loan_amount": 1000, "months": 12, "monthly_income": 5000, "years_in_job": -1}, "0 to 70"),
 ])
 def test_tool_rejects_bad_input(args, message):
     ledger = Ledger(db.connect(":memory:"), today=lambda: date(2026, 11, 15))

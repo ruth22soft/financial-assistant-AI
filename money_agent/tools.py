@@ -224,11 +224,17 @@ class Ledger:
 
     # -- loans --------------------------------------------------------------
     def check_loan_readiness(self, loan_amount, months, monthly_income, monthly_spending=None,
-                             annual_interest_pct=None, **answers) -> dict:
+                             annual_interest_pct=None, years_in_job=None, **answers) -> dict:
         amount = _check_amount(loan_amount)
         income = _check_amount(monthly_income)
         if isinstance(months, bool) or not isinstance(months, int) or not 1 <= months <= 120:
             raise ToolError("months must be a whole number from 1 to 120.")
+        if years_in_job is not None:
+            # A number the user said beats a band the model chose: the code picks the band.
+            if isinstance(years_in_job, bool) or not isinstance(years_in_job, (int, float)) \
+                    or not 0 <= years_in_job <= 70:
+                raise ToolError("years_in_job must be a number of years from 0 to 70.")
+            answers["employment"] = credit.employment_level(years_in_job)
         for name, value in answers.items():
             if name not in credit.ASKED:
                 raise ToolError(f"Unknown question '{name}'.")
@@ -453,8 +459,14 @@ TOOLS: list[dict] = [
             "monthly_income": {"type": "number", "description": "Take-home income per month, in birr."},
             "monthly_spending": {"type": "number", "description": "Only if the user states it; otherwise leave out."},
             "annual_interest_pct": {"type": "number", "description": "Only if the user knows it. Default 15."},
+            "years_in_job": {"type": "number", "description": "Years in the current job, exactly as the user said "
+                             "it (e.g. 5, or 0.5 for six months). Use this whenever the user gives a number; "
+                             "the code works out the band. Leave employment out then."},
             **{name: {"type": "string", "enum": list(credit.FEATURES[name]["levels"]),
                       "description": credit.FEATURES[name]["question"]} for name in credit.ASKED},
+            "employment": {"type": "string", "enum": list(credit.FEATURES["employment"]["levels"]),
+                           "description": "Only when the user is unemployed or gives no number of years; "
+                                          "otherwise pass years_in_job."},
         }, ["loan_amount", "months", "monthly_income"]),
     },
     {

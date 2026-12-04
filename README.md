@@ -15,7 +15,7 @@ Built as the live demo for the webinar **"Meet Your AI Financial Assistant: From
 - **Messages you first:** on Telegram it sends a daily budget check and a Sunday summary without being asked, and you can chat with it, forward SMS or send receipt photos from your phone.
 - **Checks if a loan is affordable, and explains why:** ask *"Can I afford a 60,000 birr loan over 24 months?"* The agent gathers your answers, then a trained credit-risk scorecard (not the language model) gives the verdict. Every factor is shown in points, with what would help. See [Loan readiness](#loan-readiness-machine-learning-you-can-explain).
 - **Asks before it deletes:** the agent can only *request* a deletion. Nothing is removed until you tap **Approve**.
-- **Is measured, not just tested:** 27 labelled examples (including Amharic, salary SMS and a prompt-injection attempt) score how often the real model gets it right. See [Measuring the agent](#measuring-the-agent).
+- **Is measured, not just tested:** 28 labelled examples (including Amharic, salary SMS and a prompt-injection attempt) score how often the real model gets it right. See [Measuring the agent](#measuring-the-agent).
 - **Shows its work:** every tool the agent uses is listed under its reply, with the time and tokens it took, so you can watch the agent loop happen. `python -m money_agent stats` sums them up.
 - **Lets you see and edit its memory:** the **What I remember** panel lists every rule it has learned, each with a **Forget** button.
 
@@ -180,7 +180,7 @@ money_agent/
   __main__.py          command line
 ml/                    the credit dataset and the training script
 evals/                 the labelled examples (cases.json) and the latest results
-tests/                 48 tests; a fake AI client means no key or internet is needed
+tests/                 67 tests; a fake AI client means no key or internet is needed
 sample_data/           a sample receipt photo and bank SMS
 docs/                  screenshot, model card and the webinar slides
 ```
@@ -230,7 +230,7 @@ It is a teaching model built on old German data, not a lending decision, and the
 
 ## Measuring the agent
 
-Unit tests check the code. They can't tell you whether the AI picks the right category or reads the right total off a receipt. For that, [`evals/cases.json`](evals/cases.json) holds 27 labelled examples, and this runs them against the real model:
+Unit tests check the code. They can't tell you whether the AI picks the right category or reads the right total off a receipt. For that, [`evals/cases.json`](evals/cases.json) holds 28 labelled examples, and this runs them against the real model:
 
 ```bash
 python -m money_agent eval                # all cases, a few minutes on the free tier

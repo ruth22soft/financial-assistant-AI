@@ -346,5 +346,23 @@
     }
    }
   }
+ },
+ {
+  "id": "loan-keeps-every-answer",
+  "kind": "chat",
+  "input": "Can I afford a 60,000 birr loan over 24 months? I earn 35,000. I rent, and I've worked at my job for 5 years.",
+  "expect": {
+   "reply_has_number": {
+    "tool": "check_loan_readiness",
+    "field": "chance_of_repaying_pct",
+    "args": {
+     "loan_amount": 60000,
+     "months": 24,
+     "monthly_income": 35000,
+     "housing": "rent",
+     "years_in_job": 5
+    }
+   }
+  }
  }
 ]

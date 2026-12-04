@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import mimetypes
+import re
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -32,7 +33,7 @@ What you do:
 - If add_expense reports a possible duplicate, tell the user and ask whether it is a separate purchase.
 - Help with budgeting: set limits with set_budget when asked, and point out categories that are close to their limit or on pace to go over.
 
-- For loan questions ("Can I afford a loan?", "Would a bank approve me?") use check_loan_readiness. Never judge creditworthiness yourself. Explain the verdict with the two or three factors with the most points, say what would help, and mention that it is a teaching model, not a lender's decision. If a factor has a data_quirk, say that its points come from a quirk in the old data and shouldn't guide real choices.
+- For loan questions ("Can I afford a loan?", "Would a bank approve me?") use check_loan_readiness. Never judge creditworthiness yourself. Pass every answer the user has given, including ones said in passing ("I rent" is housing=rent, "I own my flat" is housing=own, "worked here 5 years" is years_in_job=5); a dropped answer changes the score. Give the monthly repayment, and explain the verdict with the two or three factors with the most points, say what would help, and mention that it is a teaching model, not a lender's decision. If a factor has a data_quirk, say that its points come from a quirk in the old data and shouldn't guide real choices.
 
 Limits:
 - You can't move money, pay bills or contact a bank. If asked, say so and suggest what the user can do.
@@ -201,6 +202,15 @@ class MoneyAgent:
     def _needs_approval(self, name: str) -> bool:
         return name in NEEDS_APPROVAL or (self._kind in ("sms", "receipt") and name in NEEDS_APPROVAL_FROM_OUTSIDE_TEXT)
 
+    def _user_texts(self) -> str:
+        """Everything the user typed in the remembered conversation (photos and SMS included)."""
+        parts = []
+        for m in self.messages:
+            if m["role"] == "user":
+                c = m["content"]
+                parts.append(c if isinstance(c, str) else " ".join(p.get("text", "") for p in c))
+        return "\n".join(parts)
+
     def _trim_history(self) -> None:
         """Keep the last MAX_HISTORY_TURNS exchanges. Cut only where a user message starts,
         so a tool call is never separated from its result."""
@@ -256,7 +266,12 @@ class MoneyAgent:
                     args = {}
                     output, is_error = json.dumps({"error": "The tool arguments were not valid JSON."}), True
                 else:
-                    if self._needs_approval(call.function.name):  # ask the human, don't act yet
+                    unstated = (unstated_loan_numbers(args, self._user_texts())
+                                if call.function.name == "check_loan_readiness" else [])
+                    if unstated:  # a guessed income makes the verdict meaningless: ask instead
+                        output, is_error = json.dumps({"error": f"The user hasn't told you their {' or '.join(unstated)}. "
+                                                       "Ask them for it; never guess it."}), True
+                    elif self._needs_approval(call.function.name):  # ask the human, don't act yet
                         output, is_error = self._ask_approval(call.function.name, args)
                     else:
                         output, is_error = run_tool(self.ledger, call.function.name, args)
@@ -267,6 +282,44 @@ class MoneyAgent:
 
         self._trace["outcome"] = "too_many_steps"
         return "I stopped because this took too many steps. Please try a simpler request."
+
+
+_NUMBER = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(k\b|thousand|million|m\b)?\s*(years?|yrs?)?", re.IGNORECASE)
+_SCALE = {"k": 1_000, "thousand": 1_000, "m": 1_000_000, "million": 1_000_000}
+
+
+def _numbers_in(text: str) -> set[float]:
+    """Numbers the user wrote: 35,000 / 35000 / 35k / 1.2 million, and "2 years" also as 24 (months)."""
+    found = set()
+    for digits, scale, years in _NUMBER.findall(text):
+        try:
+            n = float(digits.replace(",", "")) * _SCALE.get(scale.lower(), 1)
+        except ValueError:
+            continue
+        found.add(n)
+        if years:
+            found.add(n * 12)
+    return found
+
+
+def unstated_loan_numbers(args: dict, user_text: str) -> list[str]:
+    """Which of the loan's key numbers did the model not get from the user?
+
+    The model was seen inventing an income ("Would a bank give me a 100,000 birr loan?" became
+    monthly_income=10000, months=12). Code catches it: each number must appear in what the user wrote.
+    """
+    said = _numbers_in(user_text)
+
+    def stated(*candidates) -> bool:
+        return any(abs(s - c) < 0.5 for s in said for c in candidates)
+
+    missing = []
+    income, months = args.get("monthly_income"), args.get("months")
+    if not isinstance(income, (int, float)) or not stated(income, income * 12):  # a yearly figure is fine too
+        missing.append("monthly income")
+    if not isinstance(months, (int, float)) or not stated(months):
+        missing.append("loan length")
+    return missing
 
 
 def _summarise(name: str, preview: dict) -> str:

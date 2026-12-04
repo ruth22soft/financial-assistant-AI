@@ -234,3 +234,37 @@ def test_each_reply_is_traced():
     stats = ledger.trace_stats()
     assert stats["replies"] == 1 and stats["average_tokens"] == 1935
     assert stats["tools_used"] == {"check_budgets": 1}
+
+
+def test_guessed_loan_income_is_refused_and_the_agent_must_ask():
+    # Seen with the real model: "Would a bank give me a 100,000 birr loan?" became income 10,000 over 12 months.
+    agent, ledger, client, seen = make_agent([
+        completion(tool_calls=[call("c1", "check_loan_readiness",
+                                    {"loan_amount": 100000, "months": 12, "monthly_income": 10000})]),
+        completion(content="What is your monthly income, and over how many months?"),
+    ])
+    agent.ask("Would a bank give me a 100,000 birr loan?")
+    assert seen == [("check_loan_readiness", True)]
+    tool_result = json.loads(client.calls[1]["messages"][-1]["content"])
+    assert "monthly income or loan length" in tool_result["error"]
+
+
+def test_loan_numbers_the_user_gave_go_through():
+    agent, ledger, client, seen = make_agent([
+        completion(content="What is your monthly income?"),
+        completion(tool_calls=[call("c1", "check_loan_readiness",
+                                    {"loan_amount": 60000, "months": 24, "monthly_income": 35000})]),
+        completion(content="Medium risk."),
+    ])
+    agent.ask("Can I afford a 60,000 birr loan over 2 years?")
+    agent.ask("I earn 35k a month")  # given in a later message, as "k", and the length in years
+    assert seen == [("check_loan_readiness", False)]
+
+
+def test_unstated_loan_numbers():
+    from money_agent.agent import unstated_loan_numbers
+    args = {"loan_amount": 60000, "months": 24, "monthly_income": 35000}
+    assert unstated_loan_numbers(args, "60,000 over 24 months, I earn 35,000") == []
+    assert unstated_loan_numbers(args, "60000 for 2 years, salary 420,000 a year") == []  # yearly income
+    assert unstated_loan_numbers(args, "60000 for 2 years, salary 35 thousand") == []
+    assert unstated_loan_numbers(args, "Can I get a 60,000 loan?") == ["monthly income", "loan length"]

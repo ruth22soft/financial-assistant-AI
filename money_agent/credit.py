@@ -48,7 +48,7 @@ FEATURES: dict[str, dict] = {
         "land_or_house": ["A121"], "insurance_or_savings_plan": ["A122"], "car_or_other": ["A123"], "none": ["A124"]}},
     "other_loans": {"column": 13, "question": "Repayments you make elsewhere", "levels": {
         "bank": ["A141"], "store_credit": ["A142"], "none": ["A143"]}},
-    "housing": {"column": 14, "question": "Where you live", "levels": {
+    "housing": {"column": 14, "question": "Where you live: rent, own, or free (e.g. with family, paying no rent)", "levels": {
         "rent": ["A151"], "own": ["A152"], "free": ["A153"]}},
     "loans_at_this_bank": {"column": 15, "question": "Loans you already have with this lender", "levels": {
         "one_or_none": ["1"], "two_or_more": ["2", "3", "4"]}},
@@ -89,6 +89,20 @@ def loan_length_level(months: int) -> str:
     if months <= 36:
         return "25_to_36_months"
     return "over_36_months"
+
+
+def employment_level(years: float) -> str:
+    """Years in the current job to the dataset's bands (A72 < 1, A73 1 to <4, A74 4 to <7, A75 7+).
+
+    Done in code, not by the language model: given "5 years" it once picked 1_to_4_years.
+    """
+    if years < 1:
+        return "under_1_year"
+    if years < 4:
+        return "1_to_4_years"
+    if years < 7:
+        return "4_to_7_years"
+    return "7_plus_years"
 
 
 def burden_level(share: float) -> str:
