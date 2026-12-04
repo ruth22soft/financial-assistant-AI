@@ -85,3 +85,23 @@ def test_nothing_is_sent_before_its_time(monkeypatch):
     bot, _, sent = make_bot([], now=datetime(2026, 11, 18, 9, 0))
     bot.run_schedule()
     assert messages(sent) == []
+
+
+def test_polling_uses_the_real_call_function(monkeypatch):
+    # The fake api above accepts anything, which hid a crash: Telegram's own `timeout` parameter
+    # clashed with call()'s network timeout, so the real bot never received a message.
+    import io
+    import urllib.request
+    from money_agent import telegram_bot
+
+    seen = {}
+
+    def fake_urlopen(req, timeout):
+        seen["body"], seen["http_timeout"] = json.loads(req.data), timeout
+        return io.BytesIO(b'{"ok": true, "result": []}')
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    bot = TelegramBot(agent=None, chat_id=str(ME), api=telegram_bot.call)
+    bot.poll_once(wait=25)
+    assert seen["body"]["timeout"] == 25        # how long Telegram holds the request open
+    assert seen["http_timeout"] == 35          # how long we wait for the network, a little longer

@@ -27,11 +27,15 @@ HELP = ("Send me what you spent (\"Paid 200 for a taxi\"), a photo of a receipt,
 APPROVE, CANCEL = "approve", "cancel"
 
 
-def call(method: str, timeout: float = 15, **params) -> Any:
-    """Call one Telegram Bot API method and return its result."""
+def call(method: str, http_timeout: float = 15, **params) -> Any:
+    """Call one Telegram Bot API method and return its result.
+
+    http_timeout is how long to wait for the network. It can't be called `timeout`: getUpdates
+    has its own `timeout` parameter, and the two clashed, so the bot never received a message.
+    """
     req = urllib.request.Request(f"{API}/bot{config.TELEGRAM_BOT_TOKEN}/{method}",
                                  data=json.dumps(params).encode(), headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.urlopen(req, timeout=http_timeout) as resp:
         body = json.load(resp)
     if not body.get("ok"):
         raise RuntimeError(f"Telegram {method} failed: {body.get('description')}")
@@ -74,7 +78,7 @@ class TelegramBot:
         params = {"timeout": wait, "allowed_updates": ["message", "callback_query"]}
         if self.offset is not None:
             params["offset"] = self.offset
-        for update in self.api("getUpdates", timeout=wait + 10, **params):
+        for update in self.api("getUpdates", http_timeout=wait + 10, **params):
             self.offset = update["update_id"] + 1
             self.handle(update)
 
