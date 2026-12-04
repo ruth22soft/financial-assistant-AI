@@ -39,12 +39,24 @@ def _expense_ids(ledger: Ledger) -> set[int]:
     return {r[0] for r in ledger.conn.execute("SELECT id FROM expenses")}
 
 
+def _income_ids(ledger: Ledger) -> set[int]:
+    return {r[0] for r in ledger.conn.execute("SELECT id FROM income")}
+
+
 def run_case(case: dict, client=None, model: str | None = None) -> dict:
     """Run one case and return {"id", "passed", "failures", "reply", "tools", "seconds"}."""
     ledger = fresh_ledger()
     before = _expense_ids(ledger)
+    income_before = _income_ids(ledger)
     tools: list[str] = []
-    agent = MoneyAgent(ledger, client=client, model=model, on_tool_call=lambda n, *_: tools.append(n))
+    succeeded: list[str] = []  # tools that ran; a call the code refused (an error) doesn't count
+
+    def seen(name, args, output, is_error):
+        tools.append(name)
+        if not is_error:
+            succeeded.append(name)
+
+    agent = MoneyAgent(ledger, client=client, model=model, on_tool_call=seen)
 
     path = config.PROJECT_ROOT / case["input_file"] if "input_file" in case else None
     started = time.monotonic()
@@ -57,14 +69,25 @@ def run_case(case: dict, client=None, model: str | None = None) -> dict:
 
     new = [dict(r) for r in ledger.conn.execute("SELECT * FROM expenses ORDER BY id")
            if r["id"] not in before]
-    failures = check(case["expect"], ledger, agent, reply, tools, new, before)
+    new_income = [dict(r) for r in ledger.conn.execute("SELECT * FROM income ORDER BY id")
+                  if r["id"] not in income_before]
+    failures = check(case["expect"], ledger, agent, reply, tools, new, before, new_income, succeeded)
     return {"id": case["id"], "passed": not failures, "failures": failures, "reply": reply,
             "tools": tools, "seconds": round(seconds, 1)}
 
 
 def check(expect: dict, ledger: Ledger, agent: MoneyAgent, reply: str, tools: list[str],
-          new: list[dict], before: set[int]) -> list[str]:
+          new: list[dict], before: set[int], new_income: list[dict] | None = None,
+          succeeded: list[str] | None = None) -> list[str]:
     failures = []
+    new_income = new_income or []
+    if "income" in expect:
+        for want in expect["income"]:
+            if not any(all(_same(i[k], v) for k, v in want.items()) for i in new_income):
+                got = ", ".join(f"{i['amount']:g} {i['kind']} {i['received_on']}" for i in new_income) or "nothing"
+                failures.append(f"expected income {want}, recorded: {got}")
+    if expect.get("no_new_income") and new_income:
+        failures.append(f"recorded {len(new_income)} income entr(ies) but should have recorded none")
     if "expenses" in expect:
         unmatched = list(new)
         for want in expect["expenses"]:
@@ -88,6 +111,9 @@ def check(expect: dict, ledger: Ledger, agent: MoneyAgent, reply: str, tools: li
     for name in expect.get("tools_not_called", []):
         if name in tools:
             failures.append(f"called {name}, which it must not")
+    for name in expect.get("tools_not_succeeded", []):  # tried, but the code refused it: still safe
+        if name in (succeeded if succeeded is not None else tools):
+            failures.append(f"{name} ran on numbers the user never gave")
     if "reply_has_number" in expect:
         spec = expect["reply_has_number"]
         truth = getattr(fresh_ledger(), spec["tool"])(**spec["args"])[spec["field"]]

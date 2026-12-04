@@ -18,7 +18,7 @@ def test_app_loads_and_shows_sample_data(tmp_path, monkeypatch):
     next(b for b in at.sidebar.button if b.label == "Load sample data").click().run()
     assert not at.exception
     assert at.session_state.ledger.check_budgets()["budgets"], "budgets should be loaded"
-    assert len(at.dataframe) == 1  # recent expenses table
+    assert len(at.dataframe) == 2  # recent expenses, and money in this month (the sample salary)
 
 
 def test_demo_mode_gives_each_visitor_sample_data(tmp_path, monkeypatch):

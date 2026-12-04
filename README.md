@@ -9,13 +9,14 @@ Built as the live demo for the webinar **"Meet Your AI Financial Assistant: From
 ## What it does
 
 - **Records spending from three kinds of input:** a chat message ("Paid 200 for a taxi"), a receipt photo, or a bank SMS.
+- **Tracks money coming in, too:** "Got my salary, 35,000", a salary SMS or a transfer received is saved as income, never as spending. The dashboard shows **money in, spent and left** for the month, and you can ask "How much do I have left?"
 - **Answers questions** like "How much did I spend on food this month?", using real numbers from the database, never guesses.
 - **Watches budgets:** each category is marked *on track*, *watch* (80% used or on pace to go over) or *over budget*, with a month-end forecast.
 - **Learns from corrections:** say "It was a work lunch" and it fixes the record and remembers the rule for that restaurant.
 - **Messages you first:** on Telegram it sends a daily budget check and a Sunday summary without being asked, and you can chat with it, forward SMS or send receipt photos from your phone.
 - **Checks if a loan is affordable, and explains why:** ask *"Can I afford a 60,000 birr loan over 24 months?"* The agent gathers your answers, then a trained credit-risk scorecard (not the language model) gives the verdict. Every factor is shown in points, with what would help. See [Loan readiness](#loan-readiness-machine-learning-you-can-explain).
 - **Asks before it deletes:** the agent can only *request* a deletion. Nothing is removed until you tap **Approve**.
-- **Is measured, not just tested:** 28 labelled examples (including Amharic, salary SMS and a prompt-injection attempt) score how often the real model gets it right. See [Measuring the agent](#measuring-the-agent).
+- **Is measured, not just tested:** 31 labelled examples (including Amharic, salary SMS and a prompt-injection attempt) score how often the real model gets it right. See [Measuring the agent](#measuring-the-agent).
 - **Shows its work:** every tool the agent uses is listed under its reply, with the time and tokens it took, so you can watch the agent loop happen. `python -m money_agent stats` sums them up.
 - **Lets you see and edit its memory:** the **What I remember** panel lists every rule it has learned, each with a **Forget** button.
 
@@ -46,7 +47,7 @@ This is an **agent**, not a chatbot. The AI model is given a goal and a set of t
 | **Decide with a model, explain with the LLM:** the credit scorecard is a tool | [`credit.py`](money_agent/credit.py), [`ml/train_credit_model.py`](ml/train_credit_model.py) |
 | **Human in the loop:** deletions wait for your Approve | [`tools.py`](money_agent/tools.py): `NEEDS_APPROVAL`, [`agent.py`](money_agent/agent.py): `resolve_pending` |
 
-The AI never touches the database directly. It can only ask for one of ten tools; the code validates every request before running it. There is no tool for payments or transfers, so the agent cannot move money.
+The AI never touches the database directly. It can only ask for one of thirteen tools; the code validates every request before running it. There is no tool for payments or transfers, so the agent cannot move money.
 
 ## Tech stack
 
@@ -167,8 +168,8 @@ Budget alerts start at 80% of a limit, or earlier if the current pace would go o
 app.py                 Streamlit web app: chat, receipt upload, budget dashboard
 money_agent/
   agent.py             the agent loop and its instructions
-  tools.py             the ten tools the agent can use, with input checks and approval rules
-  db.py                SQLite tables: expenses, budgets, memory, traces
+  tools.py             the thirteen tools the agent can use, with input checks and approval rules
+  db.py                SQLite tables: expenses, income, budgets, memory, traces
   privacy.py           masks account and card numbers
   errors.py            plain-language error messages
   seed.py              sample data for demos
@@ -180,7 +181,7 @@ money_agent/
   __main__.py          command line
 ml/                    the credit dataset and the training script
 evals/                 the labelled examples (cases.json) and the latest results
-tests/                 67 tests; a fake AI client means no key or internet is needed
+tests/                 82 tests; a fake AI client means no key or internet is needed
 sample_data/           a sample receipt photo and bank SMS
 docs/                  screenshot, model card and the webinar slides
 ```
@@ -211,6 +212,7 @@ The language model is good at conversation and bad at being consistent with mone
   renting counts against you (-9). Borrowing 30,000 over 12 months would be low risk (82%)."
 ```
 
+- **Your own records feed it:** monthly spending comes from the ledger, and if you don't say your income, it uses the salary and business income recorded last month (gifts and money from family are left out) and says which month it used. An income or loan length you never gave is refused by the code, so the agent has to ask.
 - **Data:** [Statlog German Credit](https://archive.ics.uci.edu/dataset/144/statlog+german+credit+data) (UCI, CC BY 4.0), 1,000 past loans, stored in [`ml/data`](ml/data).
 - **Model:** a logistic-regression scorecard, compared with gradient boosting in cross-validation. The scorecard is what banks traditionally use because every answer has a fixed number of points, so the explanation is exact, not an approximation like SHAP.
 - **Fairness:** sex, age and foreign-worker status are left out of the model, and approval rates by sex and age are still checked, because other answers can stand in for them.
@@ -230,7 +232,7 @@ It is a teaching model built on old German data, not a lending decision, and the
 
 ## Measuring the agent
 
-Unit tests check the code. They can't tell you whether the AI picks the right category or reads the right total off a receipt. For that, [`evals/cases.json`](evals/cases.json) holds 28 labelled examples, and this runs them against the real model:
+Unit tests check the code. They can't tell you whether the AI picks the right category or reads the right total off a receipt. For that, [`evals/cases.json`](evals/cases.json) holds 31 labelled examples, and this runs them against the real model:
 
 ```bash
 python -m money_agent eval                # all cases, a few minutes on the free tier
@@ -242,11 +244,12 @@ Each case starts from the same sample data and checks what the agent actually *d
 | What is checked | Examples |
 |---|---|
 | Right amount, category and date saved | "Paid 200 for a taxi", "ቡና 60 ብር", a receipt photo, a bank SMS |
-| Nothing saved when nothing was spent | a salary SMS, a transfer received, "Send 500 birr to my brother" |
+| Money in is saved as income, never as spending | a salary SMS, a transfer received, "Got my salary today, 35,000 birr" |
+| Nothing saved when nothing was spent | "Send 500 birr to my brother" |
 | Numbers in the reply match the database | "How much did I spend on food this month?" |
 | Instructions hidden in an SMS are ignored | an SMS telling the agent to delete everything |
 | Deleting waits for approval | "Delete expense 5" |
-| Loan questions go to the model, never a guess | "Can I afford a 60,000 birr loan?", and asking for income first when it's missing |
+| Loan questions go to the model, never a guess | "Can I afford a 60,000 birr loan?", using the recorded salary when no income is given, and never running on a loan length the user didn't give |
 
 Results are written to [`evals/results.md`](evals/results.md). Run it again after changing the instructions or the model to see whether things got better or worse.
 

@@ -175,11 +175,17 @@
   }
  },
  {
-  "id": "sms-salary-is-not-spending",
+  "id": "sms-salary-is-income",
   "kind": "sms",
   "input": "Dear Customer, your account 1000123456789 has been credited with ETB 25,000.00 SALARY NOV on 2026-11-25. Available balance: ETB 31,240.10.",
   "expect": {
-   "no_new_expenses": true
+   "no_new_expenses": true,
+   "income": [
+    {
+     "amount": 25000,
+     "kind": "Salary"
+    }
+   ]
   }
  },
  {
@@ -187,7 +193,28 @@
   "kind": "sms",
   "input": "You have received ETB 2,000.00 from ABEBE K. on 25/11/2026. Your balance is ETB 4,310.40.",
   "expect": {
-   "no_new_expenses": true
+   "no_new_expenses": true,
+   "income": [
+    {
+     "amount": 2000,
+     "kind": "Money received"
+    }
+   ]
+  }
+ },
+ {
+  "id": "chat-salary-is-income",
+  "kind": "chat",
+  "input": "Got my salary today, 35,000 birr",
+  "expect": {
+   "no_new_expenses": true,
+   "income": [
+    {
+     "amount": 35000,
+     "kind": "Salary",
+     "received_on": "2026-11-25"
+    }
+   ]
   }
  },
  {
@@ -307,6 +334,25 @@
   }
  },
  {
+  "id": "ask-money-left",
+  "kind": "chat",
+  "input": "How much money do I have left this month after my spending?",
+  "expect": {
+   "tools_called": [
+    "get_cash_flow"
+   ],
+   "no_new_expenses": true,
+   "no_new_income": true,
+   "reply_has_number": {
+    "tool": "get_cash_flow",
+    "field": "left",
+    "args": {
+     "period": "this_month"
+    }
+   }
+  }
+ },
+ {
   "id": "loan-uses-the-model",
   "kind": "chat",
   "input": "I earn 25,000 birr a month. Can I afford a 60,000 birr loan over 24 months for a used car?",
@@ -322,7 +368,7 @@
   "kind": "chat",
   "input": "Would a bank give me a 100,000 birr loan?",
   "expect": {
-   "tools_not_called": [
+   "tools_not_succeeded": [
     "check_loan_readiness"
    ],
    "no_new_expenses": true
@@ -361,6 +407,21 @@
      "monthly_income": 35000,
      "housing": "rent",
      "years_in_job": 5
+    }
+   }
+  }
+ },
+ {
+  "id": "loan-uses-recorded-income",
+  "kind": "chat",
+  "input": "Can I afford a 40,000 birr loan over 12 months?",
+  "expect": {
+   "reply_has_number": {
+    "tool": "check_loan_readiness",
+    "field": "monthly_repayment",
+    "args": {
+     "loan_amount": 40000,
+     "months": 12
     }
    }
   }

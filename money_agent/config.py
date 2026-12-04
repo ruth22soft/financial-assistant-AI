@@ -112,6 +112,11 @@ CATEGORIES = [
     "Other",
 ]
 
+# Money coming in. Kept apart from expenses, so a salary never counts as spending.
+# "Regular" kinds are the ones the loan check may use as monthly income.
+INCOME_KINDS = ["Salary", "Business", "Money received", "Other"]
+REGULAR_INCOME_KINDS = ("Salary", "Business")
+
 # Bills paid once or twice a month. Their month-end estimate is what has been spent so far,
 # and they are only flagged when they go over the limit.
 FIXED_CATEGORIES = {"Rent & Utilities", "Airtime & Internet", "Education"}

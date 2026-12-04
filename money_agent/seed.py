@@ -10,6 +10,8 @@ from datetime import date, timedelta
 
 from .tools import Ledger
 
+SALARY = 35_000  # monthly take-home pay in the sample data
+
 BUDGETS = {
     "Food & Drinks": 3600,
     "Transport": 2500,
@@ -48,7 +50,7 @@ def _expenses_for(day: date, rng: random.Random):
 def seed(ledger: Ledger, days: int = 45, reset: bool = False) -> int:
     conn = ledger.conn
     if reset:
-        conn.executescript("DELETE FROM expenses; DELETE FROM budgets; DELETE FROM memory;")
+        conn.executescript("DELETE FROM expenses; DELETE FROM income; DELETE FROM budgets; DELETE FROM memory;")
     rng = random.Random(42)
     today = ledger.today
     count = 0
@@ -58,6 +60,12 @@ def seed(ledger: Ledger, days: int = 45, reset: bool = False) -> int:
             conn.execute(
                 "INSERT INTO expenses (spent_on, amount, category, merchant, note, source) VALUES (?, ?, ?, ?, ?, 'seed')",
                 (day.isoformat(), amount, category, merchant, note))
+            count += 1
+    for offset in range(days, -1, -1):  # a salary on the 1st, kept apart from the random spending above
+        day = today - timedelta(days=offset)
+        if day.day == 1:
+            conn.execute("INSERT INTO income (received_on, amount, kind, payer, source) VALUES (?, ?, ?, ?, 'seed')",
+                         (day.isoformat(), SALARY, "Salary", "Employer"))
             count += 1
     for category, limit in BUDGETS.items():
         conn.execute("INSERT OR REPLACE INTO budgets (category, monthly_limit) VALUES (?, ?)", (category, limit))

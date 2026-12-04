@@ -12,7 +12,8 @@ from datetime import date, datetime, timedelta
 from typing import Any, Callable
 
 from . import credit
-from .config import ALERT_THRESHOLD, CATEGORIES, FIXED_CATEGORIES, local_today
+from .config import (ALERT_THRESHOLD, CATEGORIES, FIXED_CATEGORIES, INCOME_KINDS, REGULAR_INCOME_KINDS,
+                     local_today)
 
 
 class ToolError(Exception):
@@ -38,6 +39,13 @@ def _check_category(value: str) -> str:
         if value.strip().lower() == c.lower():
             return c
     raise ToolError(f"Unknown category '{value}'. Use one of: {', '.join(CATEGORIES)}.")
+
+
+def _check_income_kind(value: str) -> str:
+    for k in INCOME_KINDS:
+        if str(value).strip().lower() == k.lower():
+            return k
+    raise ToolError(f"Unknown kind of income '{value}'. Use one of: {', '.join(INCOME_KINDS)}.")
 
 
 def _check_amount(value: Any) -> float:
@@ -173,6 +181,77 @@ class Ledger:
             "top_merchants": [{"merchant": r["merchant"], "total": _round(r["total"])} for r in top],
         }
 
+    # -- income -------------------------------------------------------------
+    def add_income(self, amount, kind, received_on=None, payer=None, note=None, source="chat",
+                   allow_duplicate=False) -> dict:
+        amount = _check_amount(amount)
+        kind = _check_income_kind(kind)
+        day = self._past_date(received_on)
+        if source not in ("chat", "sms", "seed"):
+            source = "chat"
+        if not allow_duplicate:
+            # Income is rare, so the same amount on the same day is almost always the same deposit twice.
+            row = self.conn.execute("SELECT id, amount, received_on FROM income WHERE received_on = ? AND amount = ?",
+                                    (day.isoformat(), amount)).fetchone()
+            if row:
+                raise ToolError(
+                    f"Possible duplicate: income #{row['id']} of {row['amount']:,.0f} birr is already recorded on "
+                    f"{row['received_on']}. Ask the user whether this is a second, separate payment. Only if they "
+                    "say yes, call add_income again with allow_duplicate=true.")
+        cur = self.conn.execute(
+            "INSERT INTO income (received_on, amount, kind, payer, note, source) VALUES (?, ?, ?, ?, ?, ?)",
+            (day.isoformat(), amount, kind, (payer or "").strip() or None, (note or "").strip() or None, source))
+        self.conn.commit()
+        flow = self.get_cash_flow("this_month")
+        return {"saved_income_id": cur.lastrowid, "amount": amount, "kind": kind, "received_on": day.isoformat(),
+                "payer": payer, "money_in_this_month": flow["money_in"], "left_this_month": flow["left"]}
+
+    def delete_income(self, income_id) -> dict:
+        row = self._get_income(income_id)
+        self.conn.execute("DELETE FROM income WHERE id = ?", (row["id"],))
+        self.conn.commit()
+        return {"deleted_income": dict(row)}
+
+    def get_income(self, income_id) -> dict:
+        return dict(self._get_income(income_id))
+
+    def get_cash_flow(self, period) -> dict:
+        """Money in, money out, and what is left, for a period."""
+        start, end = _period_bounds(period, self.today)
+        span = [start.isoformat(), end.isoformat()]
+        by_kind = self.conn.execute(
+            "SELECT kind, SUM(amount) AS total, COUNT(*) AS n FROM income WHERE received_on BETWEEN ? AND ? "
+            "GROUP BY kind ORDER BY total DESC", span).fetchall()
+        entries = self.conn.execute(
+            "SELECT id, received_on, amount, kind, payer, note, source FROM income WHERE received_on BETWEEN ? AND ? "
+            "ORDER BY received_on DESC, id DESC LIMIT 10", span).fetchall()
+        money_in = sum(r["total"] for r in by_kind)
+        money_out = self.conn.execute("SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE spent_on BETWEEN ? AND ?",
+                                      span).fetchone()[0]
+        out = {"period": period, "from": span[0], "to": span[1], "money_in": _round(money_in),
+               "money_out": _round(money_out), "left": _round(money_in - money_out),
+               "income_by_kind": [{"kind": r["kind"], "total": _round(r["total"]), "count": r["n"]} for r in by_kind],
+               "income_entries": [dict(r) for r in entries]}
+        if not by_kind:
+            out["note"] = "No income is recorded for this period, so 'left' is just minus the spending."
+        return out
+
+    def regular_monthly_income(self) -> tuple[float, str]:
+        """Salary and business income from the records: last month's if there is any, else this month's.
+
+        Money received from family and gifts are left out: they are not regular enough to repay a loan from.
+        """
+        kinds = ", ".join("?" * len(REGULAR_INCOME_KINDS))
+        for period in ("last_month", "this_month"):
+            start, end = _period_bounds(period, self.today)
+            total = self.conn.execute(
+                f"SELECT COALESCE(SUM(amount), 0) FROM income WHERE received_on BETWEEN ? AND ? AND kind IN ({kinds})",
+                (start.isoformat(), end.isoformat(), *REGULAR_INCOME_KINDS)).fetchone()[0]
+            if total > 0:
+                return float(total), f"salary and business income recorded for {start.strftime('%B %Y')}"
+        raise ToolError("No salary or business income is recorded for this month or last month. Ask the user for "
+                        "their monthly take-home income; never guess it.")
+
     # -- budgets ----------------------------------------------------------
     def set_budget(self, category, monthly_limit) -> dict:
         category = _check_category(category)
@@ -223,10 +302,13 @@ class Ledger:
         return result
 
     # -- loans --------------------------------------------------------------
-    def check_loan_readiness(self, loan_amount, months, monthly_income, monthly_spending=None,
+    def check_loan_readiness(self, loan_amount, months, monthly_income=None, monthly_spending=None,
                              annual_interest_pct=None, years_in_job=None, **answers) -> dict:
         amount = _check_amount(loan_amount)
-        income = _check_amount(monthly_income)
+        if monthly_income is None:
+            income, income_source = self.regular_monthly_income()
+        else:
+            income, income_source = _check_amount(monthly_income), "given by the user"
         if isinstance(months, bool) or not isinstance(months, int) or not 1 <= months <= 120:
             raise ToolError("months must be a whole number from 1 to 120.")
         if years_in_job is not None:
@@ -254,7 +336,7 @@ class Ledger:
             result = credit.assess(amount, months, income, spending, answers, rate)
         except FileNotFoundError as exc:
             raise ToolError(str(exc)) from exc
-        return {**result, "monthly_spending_source": source}
+        return {**result, "monthly_income_source": income_source, "monthly_spending_source": source}
 
     # -- memory -------------------------------------------------------------
     def remember(self, key, value) -> dict:
@@ -338,6 +420,14 @@ class Ledger:
         row = self.conn.execute("SELECT * FROM expenses WHERE id = ?", (expense_id,)).fetchone()
         if row is None:
             raise ToolError(f"No expense with id {expense_id}. Use list_expenses to find the right one.")
+        return row
+
+    def _get_income(self, income_id) -> sqlite3.Row:
+        if isinstance(income_id, bool) or not isinstance(income_id, int):
+            raise ToolError("income_id must be a whole number. Use get_cash_flow to find it.")
+        row = self.conn.execute("SELECT * FROM income WHERE id = ?", (income_id,)).fetchone()
+        if row is None:
+            raise ToolError(f"No income with id {income_id}. Use get_cash_flow to find the right one.")
         return row
 
     def _limit(self, category: str) -> float | None:
@@ -428,6 +518,35 @@ TOOLS: list[dict] = [
         "input_schema": _obj({"period": _PERIOD, "category": _CATEGORY}, ["period"]),
     },
     {
+        "name": "add_income",
+        "description": "Save money that came in: a salary, business income, a transfer or deposit received. "
+                       "Never use add_expense for money coming in. Returns how much came in this month and what is "
+                       "left after spending.",
+        "input_schema": _obj({
+            "amount": {"type": "number", "description": "Amount in birr."},
+            "kind": {"type": "string", "enum": INCOME_KINDS,
+                     "description": "Salary; Business (sales, freelance); Money received (from family or friends); Other."},
+            "received_on": {"type": "string", "format": "date", "description": "YYYY-MM-DD. Leave out for today."},
+            "payer": {"type": "string", "description": "Employer or person who paid, if known."},
+            "note": {"type": "string"},
+            "source": {"type": "string", "enum": ["chat", "sms"], "description": "Where it came from."},
+            "allow_duplicate": {"type": "boolean",
+                                "description": "Only after the user confirmed a possible duplicate is a separate payment."},
+        }, ["amount", "kind"]),
+    },
+    {
+        "name": "delete_income",
+        "description": "Ask to delete income that was saved by mistake or twice. Find the id with get_cash_flow "
+                       "first. This does not delete it yet: the user is shown Approve and Cancel buttons.",
+        "input_schema": _obj({"income_id": {"type": "integer"}}, ["income_id"]),
+    },
+    {
+        "name": "get_cash_flow",
+        "description": "Money in, money out and what is left for a period, with income by kind and the latest "
+                       "income entries (with ids). Use it for 'how much came in' and 'how much do I have left'.",
+        "input_schema": _obj({"period": _PERIOD}, ["period"]),
+    },
+    {
         "name": "set_budget",
         "description": "Create or change the monthly spending limit for a category.",
         "input_schema": _obj({"category": _CATEGORY,
@@ -448,15 +567,17 @@ TOOLS: list[dict] = [
     {
         "name": "check_loan_readiness",
         "description": "Check whether a loan looks affordable and how risky it looks, using a tested credit-risk "
-                       "scorecard (not your own judgement). Needs loan_amount, months and monthly_income; ask the "
-                       "user for any you don't know. The other answers are optional (missing ones count as average) "
+                       "scorecard (not your own judgement). Needs loan_amount and months; ask the user for any you "
+                       "don't know. Monthly income: pass it only if the user said it; otherwise leave it out and "
+                       "the tool uses the salary and business income recorded in the ledger (it says which month). The other answers are optional (missing ones count as average) "
                        "but make the result more reliable, so ask for them in one short message. Monthly spending "
                        "is taken from the ledger unless the user gives it. Returns a verdict, the chance of "
                        "repaying, the factors behind the score in points, and what would help.",
         "input_schema": _obj({
             "loan_amount": {"type": "number", "description": "Amount to borrow, in birr."},
             "months": {"type": "integer", "description": "Repayment period in months, 1 to 120."},
-            "monthly_income": {"type": "number", "description": "Take-home income per month, in birr."},
+            "monthly_income": {"type": "number", "description": "Take-home income per month, in birr, only if "
+                               "the user said it. Leave out to use the recorded income."},
             "monthly_spending": {"type": "number", "description": "Only if the user states it; otherwise leave out."},
             "annual_interest_pct": {"type": "number", "description": "Only if the user knows it. Default 15."},
             "years_in_job": {"type": "number", "description": "Years in the current job, exactly as the user said "
@@ -467,7 +588,7 @@ TOOLS: list[dict] = [
             "employment": {"type": "string", "enum": list(credit.FEATURES["employment"]["levels"]),
                            "description": "Only when the user is unemployed or gives no number of years; "
                                           "otherwise pass years_in_job."},
-        }, ["loan_amount", "months", "monthly_income"]),
+        }, ["loan_amount", "months"]),
     },
     {
         "name": "remember",
@@ -482,13 +603,14 @@ _ALLOWED_ARGS = {t["name"]: set(t["input_schema"]["properties"]) for t in TOOLS}
 
 # Human in the loop. For these tools the agent may only ask; the code waits for the user to
 # approve before running them. What the user is shown comes from PREVIEWS.
-NEEDS_APPROVAL = {"delete_expense"}  # can't easily be undone
+NEEDS_APPROVAL = {"delete_expense", "delete_income"}  # can't easily be undone
 # Lasting memories go into every future conversation. If the request came while reading an SMS
 # or a photo, hidden text may be behind it ("memory poisoning"), so the user decides.
 NEEDS_APPROVAL_FROM_OUTSIDE_TEXT = {"remember"}
 
 PREVIEWS = {
     "delete_expense": lambda ledger, args: {"expense_to_delete": ledger.get_expense(args.get("expense_id"))},
+    "delete_income": lambda ledger, args: {"income_to_delete": ledger.get_income(args.get("income_id"))},
     "remember": lambda ledger, args: {"memory_to_save": dict([_check_memory(args.get("key"), args.get("value"))])},
 }
 

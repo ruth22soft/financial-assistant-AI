@@ -1,4 +1,4 @@
-"""SQLite storage: expenses, monthly budgets, and the agent's long-term memory."""
+"""SQLite storage: expenses, income, monthly budgets, and the agent's long-term memory."""
 import sqlite3
 from pathlib import Path
 
@@ -14,6 +14,19 @@ CREATE TABLE IF NOT EXISTS expenses (
     created_at TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses (spent_on);
+
+-- Money in: salary, business income, transfers received. Never mixed with expenses.
+CREATE TABLE IF NOT EXISTS income (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    received_on TEXT    NOT NULL,              -- YYYY-MM-DD
+    amount      REAL    NOT NULL CHECK (amount > 0),
+    kind        TEXT    NOT NULL,              -- Salary | Business | Money received | Other
+    payer       TEXT,
+    note        TEXT,
+    source      TEXT    NOT NULL DEFAULT 'chat', -- chat | sms | seed
+    created_at  TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_income_date ON income (received_on);
 
 CREATE TABLE IF NOT EXISTS budgets (
     category      TEXT PRIMARY KEY,

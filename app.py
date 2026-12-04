@@ -242,7 +242,7 @@ def render_sidebar() -> None:
         st.divider()
         st.header("Data")
         if st.button("Load sample data", width="stretch",
-                     help="Replaces everything with about six weeks of made-up spending and budgets."):
+                     help="Replaces everything with about six weeks of made-up spending, a monthly salary and budgets."):
             seed(ss.ledger, reset=True)
             ss.chat, ss.agent, ss.last_loan = [], None, None
             st.rerun()
@@ -403,7 +403,10 @@ def render_dashboard() -> None:
         return
 
     forecast = ledger.forecast_month()
-    tiles = [("Spent (birr)", f"{month['total']:,.0f}"),
+    flow = ledger.get_cash_flow("this_month")
+    tiles = [("Money in (birr)", f"{flow['money_in']:,.0f}"),
+             ("Spent (birr)", f"{month['total']:,.0f}"),
+             ("Left (birr)", f"{flow['left']:,.0f}"),
              ("Forecast (birr)", f"{forecast['projected_month_total']:,.0f}"),
              ("Days left", str(forecast["days_left"]))]
     st.markdown('<div class="tiles">' + "".join(
@@ -429,6 +432,14 @@ def render_dashboard() -> None:
         st.dataframe(
             [{"Date": date.fromisoformat(r["spent_on"]).strftime("%d %b"), "Merchant": r["merchant"] or "",
               "Category": r["category"], "Birr": r["amount"]} for r in recent],
+            hide_index=True, width="stretch",
+            column_config={"Birr": st.column_config.NumberColumn(format="%,.0f")},
+        )
+    if flow["income_entries"]:
+        st.markdown("**Money in this month**")
+        st.dataframe(
+            [{"Date": date.fromisoformat(r["received_on"]).strftime("%d %b"), "From": r["payer"] or "",
+              "Kind": r["kind"], "Birr": r["amount"]} for r in flow["income_entries"]],
             hide_index=True, width="stretch",
             column_config={"Birr": st.column_config.NumberColumn(format="%,.0f")},
         )

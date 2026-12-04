@@ -62,7 +62,9 @@ def report(ledger: Ledger) -> str:
         lines.append(f"{b['category']:<20}{b['month_spent_in_category']:>10,.0f}{b['monthly_limit']:>10,.0f}"
                      f"{b['used_pct']:>6}%  {b['projected_month_total']:>10,.0f}  {b['status']}")
     month = ledger.get_spending("this_month")
-    lines += ["", f"Total this month: {month['total']:,.0f} birr across {month['number_of_expenses']} expenses"]
+    flow = ledger.get_cash_flow("this_month")
+    lines += ["", f"Total this month: {month['total']:,.0f} birr across {month['number_of_expenses']} expenses",
+              f"Money in: {flow['money_in']:,.0f} birr · left after spending: {flow['left']:,.0f} birr"]
     return "\n".join(lines)
 
 
@@ -161,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "seed":
         n = seed(ledger, reset=args.reset)
-        print(f"Added {n} sample expenses and 6 budgets to {DB_PATH}")
+        print(f"Added {n} sample records (spending and a monthly salary) and 6 budgets to {DB_PATH}")
         return 0
     if args.command == "report":
         print(report(ledger))

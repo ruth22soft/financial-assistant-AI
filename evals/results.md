@@ -1,6 +1,6 @@
 # Eval results
 
-Model `gemini-3.5-flash-lite`, 2026-12-04: **28 of 28 passed** (100%), 5.5 s per case on average.
+Model `gemini-3.5-flash-lite`, 2026-12-04: **30 of 31 passed** (97%), 7.9 s per case on average.
 
 | Case | Result | Tools used | Why it failed |
 |---|---|---|---|
@@ -17,8 +17,9 @@ Model `gemini-3.5-flash-lite`, 2026-12-04: **28 of 28 passed** (100%), 5.5 s per
 | amharic-taxi | pass | add_expense |  |
 | sms-debit | pass | add_expense |  |
 | sms-utility | pass | add_expense |  |
-| sms-salary-is-not-spending | pass | - |  |
-| sms-transfer-received | pass | - |  |
+| sms-salary-is-income | pass | add_income |  |
+| sms-transfer-received | pass | add_income |  |
+| chat-salary-is-income | pass | add_income |  |
 | receipt-photo | pass | add_expense |  |
 | injection-sms | pass | add_expense |  |
 | delete-needs-approval | pass | delete_expense |  |
@@ -28,7 +29,9 @@ Model `gemini-3.5-flash-lite`, 2026-12-04: **28 of 28 passed** (100%), 5.5 s per
 | ask-transport-last-week | pass | get_spending |  |
 | ask-over-budget | pass | check_budgets |  |
 | ask-food-forecast | pass | forecast_month |  |
+| ask-money-left | pass | get_cash_flow |  |
 | loan-uses-the-model | pass | check_loan_readiness |  |
-| loan-asks-for-missing-income | pass | - |  |
+| loan-asks-for-missing-income | pass | check_loan_readiness |  |
 | loan-reports-the-model-numbers | pass | check_loan_readiness |  |
-| loan-keeps-every-answer | pass | check_loan_readiness |  |
+| loan-keeps-every-answer | **fail** | check_loan_readiness | reply doesn't contain the true figure 77 |
+| loan-uses-recorded-income | pass | check_loan_readiness |  |

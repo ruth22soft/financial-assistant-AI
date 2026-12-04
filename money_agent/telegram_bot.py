@@ -22,8 +22,8 @@ from .agent import MoneyAgent
 from .errors import friendly_error
 
 API = "https://api.telegram.org"
-HELP = ("Send me what you spent (\"Paid 200 for a taxi\"), a photo of a receipt, or a bank SMS starting "
-        "with /sms. Ask anything about your spending.\n\n/check  daily budget check\n/weekly  weekly summary")
+HELP = ("Send me what you spent (\"Paid 200 for a taxi\"), money you received (\"Got my salary, 35,000\"), "
+        "a photo of a receipt, or a bank SMS starting with /sms. Ask anything about your money.\n\n/check  daily budget check\n/weekly  weekly summary")
 APPROVE, CANCEL = "approve", "cancel"
 
 
