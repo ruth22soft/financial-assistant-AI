@@ -33,38 +33,40 @@ from money_agent.tools import Ledger  # noqa: E402
 
 st.set_page_config(page_title="Money Assistant", page_icon=":material/account_balance_wallet:", layout="wide")
 
-STATUS = {  # fill, track, icon, label: a status always shows an icon and a word, never color alone
-    "ok": ("#2E58CC", "#E7EDFB", "✓", "On track"),
-    "watch": ("#E8A10E", "#FDF0DB", "!", "Watch"),
-    "over": ("#D03B3B", "#FBE8E6", "✕", "Over budget"),
+STATUS = {  # fill, icon, label: a status always shows an icon and a word, never color alone
+    "ok": ("#2E58CC", "✓", "On track"),
+    "watch": ("#E8A10E", "!", "Watch"),
+    "over": ("#D03B3B", "✕", "Over budget"),
 }
 
 st.markdown("""
 <style>
+  /* Colors work in the light and the dark theme: text takes the theme's own color, muted text
+     and tinted backgrounds are mixed from it, so nothing here is fixed to a white page. */
   .block-container { padding-top: 2rem; }
   .meter-row { margin: 0 0 14px; }
   .meter-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; font-size: 0.92rem; }
-  .meter-head b { font-weight: 600; color: #141B36; }
-  .meter-head span { color: #4B536F; font-variant-numeric: tabular-nums; }
+  .meter-head b { font-weight: 600; color: inherit; }
+  .meter-head span { color: color-mix(in srgb, currentColor 72%, transparent); font-variant-numeric: tabular-nums; }
   .meter-track { height: 8px; border-radius: 99px; margin: 6px 0 4px; overflow: hidden; }
   .meter-fill { height: 100%; border-radius: 99px; }
-  .meter-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; font-size: 0.8rem; color: #4B536F; }
-  .status-badge { display: inline-flex; white-space: nowrap; align-items: center; gap: 5px; font-weight: 600; color: #141B36; }
+  .meter-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; font-size: 0.8rem; color: color-mix(in srgb, currentColor 72%, transparent); }
+  .status-badge { display: inline-flex; white-space: nowrap; align-items: center; gap: 5px; font-weight: 600; color: inherit; }
   .status-dot { width: 16px; height: 16px; border-radius: 50%; color: #fff; font-size: 10px; line-height: 16px;
                 text-align: center; display: inline-block; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 12px; margin: 4px 0 16px; }
-  .tile { background: #F4F6FA; border-radius: 10px; padding: 10px 12px; min-width: 0; }
-  .tile-label { font-size: 0.78rem; color: #4B536F; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .tile-value { white-space: nowrap; font-size: 1.45rem; font-weight: 600; color: #141B36; font-variant-numeric: tabular-nums; }
+  .tile { background: color-mix(in srgb, currentColor 7%, transparent); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+  .tile-label { font-size: 0.78rem; color: color-mix(in srgb, currentColor 72%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile-value { white-space: nowrap; font-size: 1.45rem; font-weight: 600; color: inherit; font-variant-numeric: tabular-nums; }
   .factor { display: grid; grid-template-columns: minmax(0, 11rem) 1fr 3rem; align-items: center; gap: 8px;
-            font-size: 0.85rem; color: #141B36; padding: 3px 0; }
+            font-size: 0.85rem; color: inherit; padding: 3px 0; }
   .factor-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .factor-label small { display: block; color: #4B536F; font-size: 0.75rem; }
+  .factor-label small { display: block; color: color-mix(in srgb, currentColor 72%, transparent); font-size: 0.75rem; }
   .factor-track { position: relative; height: 12px; }
-  .factor-track::before { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: #C9CEDB; }
+  .factor-track::before { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: color-mix(in srgb, currentColor 30%, transparent); }
   .factor-bar { position: absolute; top: 0; height: 12px; }
-  .factor-value { text-align: right; font-variant-numeric: tabular-nums; color: #4B536F; }
-  .action { font-family: ui-monospace, Menlo, monospace; font-size: 0.82rem; color: #4B536F; margin: 2px 0; }
+  .factor-value { text-align: right; font-variant-numeric: tabular-nums; color: color-mix(in srgb, currentColor 72%, transparent); }
+  .action { font-family: ui-monospace, Menlo, monospace; font-size: 0.82rem; color: color-mix(in srgb, currentColor 72%, transparent); margin: 2px 0; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -315,7 +317,8 @@ def render_chat() -> None:
 
 
 def _meter(b: dict) -> str:
-    fill, track, icon, label = STATUS[b["status"]]
+    fill, icon, label = STATUS[b["status"]]
+    track = f"color-mix(in srgb, {fill} 20%, transparent)"  # a tint of the fill, on any background
     pct = min(100, b["used_pct"])
     tip = (f"{b['category']}: {b['month_spent_in_category']:,.0f} of {b['monthly_limit']:,.0f} birr used. "
            f"At this pace: {b['projected_month_total']:,.0f} birr by month end.")

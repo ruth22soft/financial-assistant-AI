@@ -1,9 +1,16 @@
-[theme]
-base = "light"
+# Light and dark palettes. Streamlit follows the device's setting by default, and viewers
+# can switch in the app menu (⋮ → Settings → Theme).
+[theme.light]
 primaryColor = "#141B36"
 backgroundColor = "#FFFFFF"
 secondaryBackgroundColor = "#F4F6FA"
 textColor = "#141B36"
+
+[theme.dark]
+primaryColor = "#5B7FE8"
+backgroundColor = "#0F1420"
+secondaryBackgroundColor = "#1A2130"
+textColor = "#E6E9F2"
 
 [browser]
 gatherUsageStats = false
