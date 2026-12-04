@@ -75,6 +75,11 @@ st.markdown("""
 # ---------------------------------------------------------------- session state
 def init_state() -> None:
     ss = st.session_state
+    if "ledger" in ss and type(ss.ledger) is not Ledger:
+        # The app was updated while this tab was open, so this ledger was made by the old code and lacks
+        # the new methods (it crashed with AttributeError once). Start the session again on the new code.
+        for name in ("ledger", "agent", "last_loan"):
+            ss.pop(name, None)
     if "ledger" not in ss:
         if config.DEMO_MODE:  # a private, throwaway database for each visitor, pre-filled
             ss.ledger = Ledger(db.connect(":memory:", check_same_thread=False))

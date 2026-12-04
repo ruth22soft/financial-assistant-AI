@@ -95,3 +95,19 @@ def test_quick_question_chip_asks_the_agent(tmp_path, monkeypatch):
     assert not at.exception
     assert at.session_state.chat[0]["text"] == "How does an equb work?"
     assert at.session_state.chat[1]["text"] == "Saved."  # the fake AI's reply
+
+
+def test_a_ledger_from_before_an_update_is_replaced(tmp_path, monkeypatch):
+    # Streamlit reloads changed code, but an open tab keeps objects made by the old code.
+    # Seen live: the dashboard called get_cash_flow on an old Ledger and crashed.
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "money.db")
+    monkeypatch.setattr(config, "DEMO_MODE", True)
+
+    class OldLedger:
+        pass
+
+    at = AppTest.from_file("../app.py", default_timeout=30)
+    at.session_state["ledger"] = OldLedger()
+    at.run()
+    assert not at.exception
+    assert at.session_state.ledger.get_cash_flow("this_month")["money_in"] > 0
