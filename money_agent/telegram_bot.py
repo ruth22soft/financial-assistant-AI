@@ -25,6 +25,7 @@ API = "https://api.telegram.org"
 HELP = ("Send me what you spent (\"Paid 200 for a taxi\"), money you received (\"Got my salary, 35,000\"), "
         "a photo of a receipt, or a bank SMS starting with /sms. Ask anything about your money.\n\n/check  daily budget check\n/weekly  weekly summary")
 APPROVE, CANCEL = "approve", "cancel"
+MAX_MESSAGE = 4096  # Telegram's limit for one message
 
 
 def call(method: str, http_timeout: float = 15, **params) -> Any:
@@ -50,6 +51,8 @@ def download(file_id: str) -> bytes:
 
 def send(text: str) -> None:
     """Send one message to you (used by the cron jobs)."""
+    if len(text) > MAX_MESSAGE:
+        text = text[:MAX_MESSAGE - 1] + "…"
     call("sendMessage", chat_id=config.TELEGRAM_CHAT_ID, text=text)
 
 
@@ -67,6 +70,8 @@ class TelegramBot:
         self.last_sent: dict[str, str] = {}  # job name -> date it last ran, so each runs once a day
 
     def say(self, text: str, chat_id: str | int | None = None, buttons: bool = False) -> None:
+        if len(text) > MAX_MESSAGE:  # Telegram refuses longer messages
+            text = text[:MAX_MESSAGE - 1] + "…"
         params: dict = {"chat_id": chat_id or self.chat_id, "text": text}
         if buttons:
             params["reply_markup"] = {"inline_keyboard": [[{"text": "Approve", "callback_data": APPROVE},
@@ -96,10 +101,11 @@ class TelegramBot:
             return
         text = (msg.get("text") or msg.get("caption") or "").strip()
         cmd, _, rest = text.partition(" ")
-        photo = self._image_file_id(msg)
-        if photo:
-            data = self.fetch_file(photo)
-            self._reply(lambda: self.agent.send_receipt_bytes(data, "image/jpeg", text))
+        image = self._image_file(msg)
+        if image:
+            file_id, media_type = image
+            data = self.fetch_file(file_id)
+            self._reply(lambda: self.agent.send_receipt_bytes(data, media_type, text))
         elif cmd in ("/start", "/help"):
             self.say(HELP)
         elif cmd == "/check":
@@ -112,12 +118,13 @@ class TelegramBot:
             self._reply(lambda: self.agent.ask(text))
 
     @staticmethod
-    def _image_file_id(msg: dict) -> str | None:
-        if msg.get("photo"):
-            return msg["photo"][-1]["file_id"]  # Telegram sends several sizes; the last is the largest
+    def _image_file(msg: dict) -> tuple[str, str] | None:
+        """The file id and type of a photo, or of an image sent as a file."""
+        if msg.get("photo"):  # Telegram sends several sizes, always as JPEG; the last is the largest
+            return msg["photo"][-1]["file_id"], "image/jpeg"
         doc = msg.get("document") or {}
         if doc.get("mime_type") in ("image/jpeg", "image/png", "image/webp"):
-            return doc["file_id"]
+            return doc["file_id"], doc["mime_type"]
         return None
 
     def _on_button(self, query: dict) -> None:

@@ -58,6 +58,20 @@ def test_photo_is_read_as_a_receipt():
     assert messages(sent)[-1]["text"] == "Receipt saved."
 
 
+def test_image_sent_as_a_file_keeps_its_type():
+    bot, _, _ = make_bot([completion(content="Receipt saved.")])
+    bot.handle({"message": {"chat": {"id": ME}, "document": {"file_id": "f", "mime_type": "image/png"}}})
+    request = bot.agent.client.calls[0]["messages"][-1]["content"]
+    (image,) = [p for p in request if p["type"] == "image_url"]
+    assert image["image_url"]["url"].startswith("data:image/png;base64,")
+
+
+def test_long_replies_fit_in_one_telegram_message():
+    bot, _, sent = make_bot([completion(content="x" * 5000)])
+    bot.handle(text(ME, "Tell me everything"))
+    assert len(messages(sent)[-1]["text"]) == 4096
+
+
 def test_delete_shows_buttons_and_approve_runs_it():
     bot, ledger, sent = make_bot([
         completion(tool_calls=[call("c1", "delete_expense", {"expense_id": 1})]),
