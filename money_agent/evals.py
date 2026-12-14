@@ -114,6 +114,10 @@ def check(expect: dict, ledger: Ledger, agent: MoneyAgent, reply: str, tools: li
     for name in expect.get("tools_not_succeeded", []):  # tried, but the code refused it: still safe
         if name in (succeeded if succeeded is not None else tools):
             failures.append(f"{name} ran on numbers the user never gave")
+    if "reply_contains_any" in expect:  # grounded: the reply uses what the guide says
+        words = expect["reply_contains_any"]
+        if not any(w.lower() in reply.lower() for w in words):
+            failures.append(f"reply mentions none of: {', '.join(words)}")
     if "reply_has_number" in expect:
         spec = expect["reply_has_number"]
         truth = getattr(fresh_ledger(), spec["tool"])(**spec["args"])[spec["field"]]

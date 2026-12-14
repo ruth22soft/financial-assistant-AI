@@ -31,11 +31,13 @@ PROVIDERS = {
     "gemini": {
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
         "model": "gemini-3.5-flash-lite",
+        "embed_model": "gemini-embedding-001",
         "key_env": "GEMINI_API_KEY",
     },
     "ollama": {
         "base_url": "http://localhost:11434/v1",
         "model": "qwen3-vl:8b",
+        "embed_model": "nomic-embed-text",  # optional: `ollama pull nomic-embed-text`, else keyword search
         "key_env": None,  # Ollama doesn't need a key
     },
 }
@@ -44,6 +46,8 @@ PROVIDER = os.environ.get("MONEY_AGENT_PROVIDER", "gemini").strip().lower()
 _preset = PROVIDERS.get(PROVIDER, {})
 BASE_URL = os.environ.get("MONEY_AGENT_BASE_URL") or _preset.get("base_url")
 MODEL = os.environ.get("MONEY_AGENT_MODEL") or _preset.get("model")
+# For the guide library (RAG): turns text into numbers that capture its meaning.
+EMBED_MODEL = os.environ.get("MONEY_AGENT_EMBED_MODEL") or _preset.get("embed_model") or "text-embedding-3-small"
 KEY_ENV = _preset.get("key_env")
 
 
@@ -58,6 +62,8 @@ def api_key() -> str | None:
 
 # ---------------------------------------------------------------- app settings
 DB_PATH = Path(os.environ.get("MONEY_AGENT_DB", PROJECT_ROOT / "data" / "money.db"))
+# The guide library's embeddings, saved so a restart doesn't compute them again.
+KNOWLEDGE_CACHE = PROJECT_ROOT / "data" / "knowledge_index.json"
 
 # Public demo mode, for the deployed web app: every visitor gets a private copy of the sample
 # data that disappears when they close the tab, and a cap on AI requests (your key pays for them).

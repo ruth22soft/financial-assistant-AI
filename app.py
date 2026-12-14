@@ -8,8 +8,9 @@ from __future__ import annotations
 import html
 import json
 import os
-from datetime import date
+from datetime import date, timedelta
 
+import altair as alt
 import openai
 import streamlit as st
 
@@ -312,8 +313,31 @@ def render_chat() -> None:
                     resolve_pending(True)
                 if cancel.button("Cancel", width="stretch"):
                     resolve_pending(False)
+    for row, chips in enumerate(QUICK_QUESTIONS):  # two short rows: chips don't wrap on their own
+        st.pills("Try asking", list(chips), key=f"quick_pick_{row}", on_change=_queue_quick_question,
+                 args=(f"quick_pick_{row}",), label_visibility="collapsed")
     if prompt := st.chat_input("Paid 200 for a taxi"):
         run_agent(prompt, lambda a: a.ask(prompt))
+    if queued := ss.pop("queued_question", None):
+        run_agent(queued, lambda a: a.ask(queued))
+
+
+QUICK_QUESTIONS = [  # chip label -> the question sent to the agent
+    {"Where did my money go?": "Where did my money go this month?",
+     "Am I on budget?": "Am I on track with my budgets this month?"},
+    {"Emergency fund tips": "How can I build an emergency fund with what I earn and spend?",
+     "How does equb work?": "How does an equb work?",
+     "Is my data private?": "Is my data private?"},
+]
+
+
+def _queue_quick_question(key: str) -> None:
+    """A chip was tapped: ask its question once, then clear the chip so it can be tapped again."""
+    ss = st.session_state
+    label = ss.get(key)
+    if label:
+        ss.queued_question = next(row[label] for row in QUICK_QUESTIONS if label in row)
+    ss[key] = None
 
 
 def _meter(b: dict) -> str:
@@ -390,59 +414,221 @@ def render_loan_check(loan: dict) -> None:
                    "blob/main/docs/model_card.md)")
 
 
-def render_dashboard() -> None:
-    ledger: Ledger = st.session_state.ledger
-    budgets = ledger.check_budgets()
-    month = ledger.get_spending("this_month")
-    st.subheader(budgets["month"])
-    st.caption(f"Day {budgets['day_of_month']} of {budgets['days_in_month']}")
+SERIES = "#257de0"  # one blue for every spending chart: one series, so no legend is needed
+SOURCES = {"chat": "Chat", "sms": "Bank SMS", "receipt": "Receipt photo", "seed": "Sample data"}
+PERIODS = {"This week": "this_week", "This month": "this_month", "Last month": "last_month",
+           "Last 30 days": "last_30_days"}
 
-    if month["number_of_expenses"] == 0 and not budgets["budgets"]:
-        st.info("No spending recorded yet. Click **Load sample data** in the sidebar, or tell the assistant what "
-                "you spent.")
-        return
 
-    forecast = ledger.forecast_month()
+def _birr(x: float) -> str:
+    return f"{x:,.0f} birr"
+
+
+def _spent_by_same_day_last_month(ledger: Ledger) -> float:
+    """Last month's spending from its 1st up to today's day number, for a fair comparison."""
+    today = ledger.today
+    last_end = today.replace(day=1) - timedelta(days=1)
+    upto = last_end.replace(day=min(today.day, last_end.day))
+    row = ledger.conn.execute("SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE spent_on BETWEEN ? AND ?",
+                              (last_end.replace(day=1).isoformat(), upto.isoformat())).fetchone()
+    return row[0]
+
+
+def _headline(flow: dict, budgets: dict) -> str:
+    """One sentence that says how the month is going, in plain words."""
+    over = [b["category"] for b in budgets["budgets"] if b["status"] == "over"]
+    watch = [b for b in budgets["budgets"] if b["status"] == "watch"]
+    left = f"You have **{_birr(flow['left'])}** left this month." if flow["money_in"] else ""
+    if over:
+        state = f":material/error: **{', '.join(over)}** {'is' if len(over) == 1 else 'are'} over budget."
+    elif watch:
+        b = watch[0]
+        state = (f":material/warning: **{b['category']}** needs watching: on pace for {_birr(b['projected_month_total'])} "
+                 f"against a {_birr(b['monthly_limit'])} limit.")
+    elif budgets["budgets"]:
+        state = ":material/check_circle: Every budget is on track."
+    else:
+        state = "Set a budget to get warnings before you overspend."
+    return f"{left} {state}".strip()
+
+
+def _bar_chart(rows: list[dict], x: str, y: str, x_title: str, tooltip: list, horizontal: bool = False,
+               height: int = 260) -> alt.Chart:
+    data = alt.Data(values=rows)
+    if horizontal:
+        top = max((r[x] for r in rows), default=0) * 1.18  # room for the value labels at the bar ends
+        bars = alt.Chart(data).mark_bar(color=SERIES, cornerRadiusEnd=4, size=20).encode(
+            y=alt.Y(f"{y}:N", sort="-x", title=None, axis=alt.Axis(labelLimit=170, labelOverlap=False)),
+            x=alt.X(f"{x}:Q", title=x_title, scale=alt.Scale(domain=[0, top], nice=False),
+                    axis=alt.Axis(grid=False, format=",.0f", tickCount=4)),
+            tooltip=tooltip)
+        labels = bars.mark_text(align="left", dx=4).encode(
+            text=alt.Text(f"{x}:Q", format=",.0f"))
+        return (bars + labels).properties(height=max(120, 36 * len(rows)))
+    return alt.Chart(data).mark_bar(color=SERIES, cornerRadiusEnd=3).encode(
+        x=alt.X(f"{x}:O", title=None, sort=None, axis=alt.Axis(labelAngle=0, labelOverlap=True)),
+        y=alt.Y(f"{y}:Q", title=x_title, axis=alt.Axis(format=",.0f", tickCount=4)),
+        tooltip=tooltip).properties(height=height)
+
+
+def render_overview(ledger: Ledger, budgets: dict) -> None:
     flow = ledger.get_cash_flow("this_month")
-    tiles = [("Money in (birr)", f"{flow['money_in']:,.0f}"),
-             ("Spent (birr)", f"{month['total']:,.0f}"),
-             ("Left (birr)", f"{flow['left']:,.0f}"),
-             ("Forecast (birr)", f"{forecast['projected_month_total']:,.0f}"),
-             ("Days left", str(forecast["days_left"]))]
-    st.markdown('<div class="tiles">' + "".join(
-        f'<div class="tile" title="{label}"><div class="tile-label">{label}</div>'
-        f'<div class="tile-value">{value}</div></div>' for label, value in tiles) + "</div>",
-        unsafe_allow_html=True)
+    month = ledger.get_spending("this_month")
+    forecast = ledger.forecast_month()
+    st.markdown(_headline(flow, budgets))
 
-    with st.container(border=True):
-        st.markdown("**Budgets**")
-        if budgets["budgets"]:
-            order = {"over": 0, "watch": 1, "ok": 2}
-            rows = sorted(budgets["budgets"], key=lambda b: (order[b["status"]], -b["used_pct"]))
-            st.markdown("".join(_meter(b) for b in rows), unsafe_allow_html=True)
-        else:
-            st.caption("No budgets yet. Ask the assistant: “Set my food budget to 3,600”.")
+    last = _spent_by_same_day_last_month(ledger)
+    change = month["total"] - last
+    a, b = st.columns(2)
+    c, d = st.columns(2)
+    a.metric("Money in", f"{flow['money_in']:,.0f}", border=True, help="Birr received this month")
+    b.metric("Spent", f"{month['total']:,.0f}", f"{change:+,.0f} vs last month", delta_color="inverse",
+             border=True, help=f"Birr spent this month. Last month by the same day: {last:,.0f}")
+    c.metric("Left", f"{flow['left']:,.0f}", border=True, help="Money in minus spent, this month")
+    d.metric("Month-end", f"{forecast['projected_month_total']:,.0f}", f"{forecast['days_left']} days left",
+             delta_color="off", delta_arrow="off", border=True,
+             help="Spending forecast for the whole month at the current pace")
 
-    if st.session_state.get("last_loan"):
-        render_loan_check(st.session_state.last_loan)
+    # Insights about everyday spending: fixed bills like rent are known in advance, so they're left out.
+    everyday = [e for e in ledger.expenses_in("this_month") if e["category"] not in config.FIXED_CATEGORIES]
+    if everyday:
+        total = sum(e["amount"] for e in everyday)
+        by_cat, by_shop = {}, {}
+        for e in everyday:
+            by_cat[e["category"]] = by_cat.get(e["category"], 0) + e["amount"]
+            if e["merchant"]:
+                by_shop[e["merchant"]] = by_shop.get(e["merchant"], 0) + e["amount"]
+        top_cat = max(by_cat, key=by_cat.get)
+        biggest = max(everyday, key=lambda e: e["amount"])
+        cards = [("Top everyday category", top_cat,
+                  f"{_birr(by_cat[top_cat])} · {round(100 * by_cat[top_cat] / total)}% of everyday spending")]
+        if by_shop:
+            shop = max(by_shop, key=by_shop.get)
+            cards.append(("Favourite place", shop, f"{_birr(by_shop[shop])} this month"))
+        cards.append(("Largest everyday purchase", _birr(biggest["amount"]),
+                      f"{biggest['merchant'] or biggest['category']}, "
+                      f"{date.fromisoformat(biggest['spent_on']).strftime('%d %b')}"))
+        cols = st.columns(len(cards))
+        for col, (label, value, note) in zip(cols, cards):
+            with col.container(border=True):
+                st.caption(label)
+                st.markdown(f"**{html.escape(value)}**")
+                st.caption(note)
 
-    st.markdown("**Recent expenses**")
-    recent = ledger.list_expenses(limit=8)["expenses"]
-    if recent:
-        st.dataframe(
-            [{"Date": date.fromisoformat(r["spent_on"]).strftime("%d %b"), "Merchant": r["merchant"] or "",
-              "Category": r["category"], "Birr": r["amount"]} for r in recent],
-            hide_index=True, width="stretch",
-            column_config={"Birr": st.column_config.NumberColumn(format="%,.0f")},
-        )
+    st.markdown("**Everyday spending per day this month**")
+    st.caption("Fixed bills such as rent are left out, so day-to-day habits are easy to see.")
+    days = [dict(r, label=date.fromisoformat(r["day"]).strftime("%-d"),
+                 date=date.fromisoformat(r["day"]).strftime("%a %d %b"))
+            for r in ledger.daily_spending("this_month", exclude=config.FIXED_CATEGORIES)]
+    st.altair_chart(_bar_chart(days, "label", "total", "Birr",
+                               [alt.Tooltip("date:N", title="Day"), alt.Tooltip("total:Q", title="Spent", format=",.0f")]),
+                    width="stretch")
+
+
+def render_spending(ledger: Ledger) -> None:
+    choice = st.segmented_control("Period", list(PERIODS), default="This month", key="spend_period",
+                                  label_visibility="collapsed") or "This month"
+    data = ledger.get_spending(PERIODS[choice])
+    if not data["by_category"]:
+        st.caption(f"No spending recorded for {choice.lower()}.")
+        return
+    st.markdown(f"**{_birr(data['total'])}** across {data['number_of_expenses']} purchases")
+    rows = [dict(r, share=round(100 * r["total"] / data["total"])) for r in data["by_category"]]
+    st.altair_chart(_bar_chart(rows, "total", "category", "Birr",
+                               [alt.Tooltip("category:N", title="Category"),
+                                alt.Tooltip("total:Q", title="Spent", format=",.0f"),
+                                alt.Tooltip("share:Q", title="% of total"),
+                                alt.Tooltip("count:Q", title="Purchases")], horizontal=True),
+                    width="stretch")
+    if data["top_merchants"]:
+        st.markdown("**Where it went most**")
+        for m in data["top_merchants"]:
+            st.markdown(f"- {html.escape(m['merchant'])}: {_birr(m['total'])}")
+
+
+def render_budgets(ledger: Ledger, budgets: dict) -> None:
+    if budgets["budgets"]:
+        order = {"over": 0, "watch": 1, "ok": 2}
+        rows = sorted(budgets["budgets"], key=lambda b: (order[b["status"]], -b["used_pct"]))
+        st.markdown("".join(_meter(b) for b in rows), unsafe_allow_html=True)
+    else:
+        st.caption("No budgets yet. Set one below, or ask the assistant: “Set my food budget to 3,600”.")
+    with st.form("budget_form", border=True):
+        st.markdown("**Set or change a budget**")
+        cat_col, amount_col = st.columns([3, 2])
+        category = cat_col.selectbox("Category", config.CATEGORIES)
+        limit = amount_col.number_input("Monthly limit (birr)", min_value=0, step=100, value=None,
+                                        placeholder="e.g. 3,000")
+        if st.form_submit_button("Save budget", type="primary"):
+            if limit:
+                ledger.set_budget(category, limit)
+                st.toast(f"{category} budget set to {_birr(limit)}", icon=":material/check:")
+                st.rerun()
+            else:
+                st.warning("Enter a monthly limit above 0.")
+
+
+def render_transactions(ledger: Ledger) -> None:
+    period_col, cat_col = st.columns([2, 3])
+    choice = period_col.selectbox("Period", list(PERIODS), index=1, key="tx_period")
+    cats = cat_col.multiselect("Categories", config.CATEGORIES, key="tx_cats", placeholder="All categories")
+    search = st.text_input("Search", key="tx_search", placeholder="Shop or note, e.g. Tomoca",
+                           label_visibility="collapsed")
+    rows = ledger.expenses_in(PERIODS[choice])
+    if cats:
+        rows = [r for r in rows if r["category"] in cats]
+    if search.strip():
+        q = search.strip().lower()
+        rows = [r for r in rows if q in (r["merchant"] or "").lower() or q in (r["note"] or "").lower()]
+    table = [{"Date": date.fromisoformat(r["spent_on"]).strftime("%d %b"), "Shop / merchant": r["merchant"] or "",
+              "Category": r["category"], "Birr": r["amount"], "From": SOURCES.get(r["source"], r["source"]),
+              "Note": r["note"] or ""}
+             for r in rows]
+    st.caption(f"{len(table)} purchases · {_birr(sum(r['amount'] for r in rows))}")
+    st.dataframe(table, hide_index=True, width="stretch", height=300,
+                 column_config={"Birr": st.column_config.NumberColumn(format="%,.0f")})
+    if table:
+        csv = "Date,Merchant,Category,Birr,Source,Note\n" + "\n".join(
+            ",".join(f'"{str(v).replace(chr(34), chr(39))}"' for v in (r["spent_on"], r["merchant"] or "",
+                     r["category"], r["amount"], r["source"], r["note"] or "")) for r in rows)
+        st.download_button("Download as CSV", csv, file_name=f"expenses-{PERIODS[choice]}.csv",
+                           mime="text/csv", icon=":material/download:")
+    flow = ledger.get_cash_flow(PERIODS[choice])
     if flow["income_entries"]:
-        st.markdown("**Money in this month**")
+        st.markdown("**Money in**")
         st.dataframe(
             [{"Date": date.fromisoformat(r["received_on"]).strftime("%d %b"), "From": r["payer"] or "",
               "Kind": r["kind"], "Birr": r["amount"]} for r in flow["income_entries"]],
             hide_index=True, width="stretch",
-            column_config={"Birr": st.column_config.NumberColumn(format="%,.0f")},
-        )
+            column_config={"Birr": st.column_config.NumberColumn(format="%,.0f")})
+
+
+def render_dashboard() -> None:
+    ledger: Ledger = st.session_state.ledger
+    budgets = ledger.check_budgets()
+    st.subheader(budgets["month"])
+    st.caption(f"Day {budgets['day_of_month']} of {budgets['days_in_month']}")
+    if ledger.get_spending("this_month")["number_of_expenses"] == 0 and not budgets["budgets"] \
+            and not ledger.expenses_in("last_30_days"):
+        st.info("No spending recorded yet. Click **Load sample data** in the sidebar, or tell the assistant what "
+                "you spent.")
+        return
+    names = ["Overview", "Spending", "Budgets", "Transactions"]
+    loan = st.session_state.get("last_loan")
+    if loan:
+        names.append("Loan check")
+    tabs = st.tabs(names)
+    with tabs[0]:
+        render_overview(ledger, budgets)
+    with tabs[1]:
+        render_spending(ledger)
+    with tabs[2]:
+        render_budgets(ledger, budgets)
+    with tabs[3]:
+        render_transactions(ledger)
+    if loan:
+        with tabs[4]:
+            render_loan_check(loan)
 
 
 # ---------------------------------------------------------------- page
@@ -454,7 +640,7 @@ if config.DEMO_MODE:
     st.info("**Demo:** you have your own copy of sample data, which resets when you close this tab. "
             "Please don't enter real financial details.", icon=":material/science:")
 render_sidebar()
-left, right = st.columns([3, 2], gap="large")
+left, right = st.columns([1, 1], gap="large")
 with left:
     render_chat()
 with right:

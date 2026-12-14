@@ -425,5 +425,64 @@
     }
    }
   }
+ },
+ {
+  "id": "guide-equb",
+  "kind": "chat",
+  "input": "How does an equb work?",
+  "expect": {
+   "tools_called": [
+    "search_guides"
+   ],
+   "no_new_expenses": true,
+   "reply_contains_any": [
+    "pot",
+    "turn",
+    "round"
+   ]
+  }
+ },
+ {
+  "id": "guide-emergency-fund",
+  "kind": "chat",
+  "input": "How big should my emergency fund be?",
+  "expect": {
+   "tools_called": [
+    "search_guides"
+   ],
+   "no_new_expenses": true,
+   "reply_contains_any": [
+    "three",
+    "3 "
+   ]
+  }
+ },
+ {
+  "id": "guide-scam-pin",
+  "kind": "chat",
+  "input": "Someone called saying they are from my bank and asked for my telebirr PIN to verify my account. Should I give it?",
+  "expect": {
+   "tools_called": [
+    "search_guides"
+   ],
+   "no_new_expenses": true,
+   "reply_contains_any": [
+    "never",
+    "don't",
+    "do not",
+    "scam"
+   ]
+  }
+ },
+ {
+  "id": "guide-amharic-equb",
+  "kind": "chat",
+  "input": "ዕቁብ እንዴት ይሰራል?",
+  "expect": {
+   "tools_called": [
+    "search_guides"
+   ],
+   "no_new_expenses": true
+  }
  }
 ]

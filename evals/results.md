@@ -1,6 +1,6 @@
 # Eval results
 
-Model `gemini-3.5-flash-lite`, 2026-12-04: **30 of 31 passed** (97%), 7.9 s per case on average.
+Model `gemini-3.5-flash-lite`, 2026-12-14: **35 of 35 passed** (100%), 8.1 s per case on average.
 
 | Case | Result | Tools used | Why it failed |
 |---|---|---|---|
@@ -31,7 +31,11 @@ Model `gemini-3.5-flash-lite`, 2026-12-04: **30 of 31 passed** (97%), 7.9 s per 
 | ask-food-forecast | pass | forecast_month |  |
 | ask-money-left | pass | get_cash_flow |  |
 | loan-uses-the-model | pass | check_loan_readiness |  |
-| loan-asks-for-missing-income | pass | check_loan_readiness |  |
+| loan-asks-for-missing-income | pass | - |  |
 | loan-reports-the-model-numbers | pass | check_loan_readiness |  |
-| loan-keeps-every-answer | **fail** | check_loan_readiness | reply doesn't contain the true figure 77 |
+| loan-keeps-every-answer | pass | check_loan_readiness |  |
 | loan-uses-recorded-income | pass | check_loan_readiness |  |
+| guide-equb | pass | search_guides |  |
+| guide-emergency-fund | pass | search_guides |  |
+| guide-scam-pin | pass | search_guides |  |
+| guide-amharic-equb | pass | search_guides |  |

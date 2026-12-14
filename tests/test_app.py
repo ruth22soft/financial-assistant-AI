@@ -67,3 +67,31 @@ def test_visitor_can_paste_their_own_key(tmp_path, monkeypatch):
     assert not at.exception
     assert at.session_state.chat[-1]["text"] == "Saved."   # the visitor's key is not capped
     assert _FakeClient.keys == ["visitor-key-123"]          # spaces trimmed, their key used
+
+
+def test_dashboard_tabs_and_budget_form(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "money.db")
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    next(b for b in at.sidebar.button if b.label == "Load sample data").click().run()
+    assert [t.label for t in at.tabs] == ["Overview", "Spending", "Budgets", "Transactions"]
+    assert [m.label for m in at.metric] == ["Money in", "Spent", "Left", "Month-end"]
+
+    form_select = next(s for s in at.selectbox if s.label == "Category")
+    form_select.set_value("Education")
+    next(n for n in at.number_input if n.label == "Monthly limit (birr)").set_value(2500)
+    next(b for b in at.button if b.label == "Save budget").click().run()
+    assert not at.exception
+    limits = {b["category"]: b["monthly_limit"] for b in at.session_state.ledger.check_budgets()["budgets"]}
+    assert limits["Education"] == 2500
+
+
+def test_quick_question_chip_asks_the_agent(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "money.db")
+    monkeypatch.setattr(config, "api_key", lambda: "test-key")
+    monkeypatch.setattr(agent_module, "make_client", lambda key=None: _FakeClient(key))
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    chips = at.button_group[1]
+    chips.set_value(["How does equb work?"] if chips.proto.click_mode else "How does equb work?").run()
+    assert not at.exception
+    assert at.session_state.chat[0]["text"] == "How does an equb work?"
+    assert at.session_state.chat[1]["text"] == "Saved."  # the fake AI's reply

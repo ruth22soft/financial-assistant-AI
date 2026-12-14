@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Callable
 
 from . import credit
+from .knowledge import KnowledgeBase
 from .config import (ALERT_THRESHOLD, CATEGORIES, FIXED_CATEGORIES, INCOME_KINDS, REGULAR_INCOME_KINDS,
                      local_today)
 
@@ -97,6 +98,7 @@ class Ledger:
     def __init__(self, conn: sqlite3.Connection, today: Callable[[], date] = local_today):
         self.conn = conn
         self._today = today
+        self.knowledge: KnowledgeBase | None = None  # the guide library (RAG), made on first search
 
     @property
     def today(self) -> date:
@@ -337,6 +339,35 @@ class Ledger:
         except FileNotFoundError as exc:
             raise ToolError(str(exc)) from exc
         return {**result, "monthly_income_source": income_source, "monthly_spending_source": source}
+
+    # -- guide library (RAG) ------------------------------------------------
+    def search_guides(self, query) -> dict:
+        if not isinstance(query, str) or not query.strip():
+            raise ToolError("query must be a question or topic, e.g. 'how does an equb work'.")
+        if self.knowledge is None:
+            self.knowledge = KnowledgeBase()  # keyword search; the agent swaps in one with embeddings
+        return self.knowledge.search(query[:500])
+
+    # -- for the dashboard (not tools) ----------------------------------------
+    def daily_spending(self, period, exclude=()) -> list[dict]:
+        """Spending per day in a period, every day included (0 when nothing was spent).
+        `exclude` leaves categories out, e.g. fixed bills, so everyday habits show."""
+        start, end = _period_bounds(period, self.today)
+        skip = sorted(exclude)
+        rows = dict(self.conn.execute(
+            "SELECT spent_on, SUM(amount) FROM expenses WHERE spent_on BETWEEN ? AND ? "
+            f"AND category NOT IN ({','.join('?' * len(skip))}) GROUP BY spent_on",
+            (start.isoformat(), end.isoformat(), *skip)).fetchall())
+        days = (end - start).days + 1
+        return [{"day": (start + timedelta(days=i)).isoformat(),
+                 "total": _round(rows.get((start + timedelta(days=i)).isoformat(), 0))} for i in range(days)]
+
+    def expenses_in(self, period) -> list[dict]:
+        """Every expense in a period, newest first."""
+        start, end = _period_bounds(period, self.today)
+        return [dict(r) for r in self.conn.execute(
+            "SELECT * FROM expenses WHERE spent_on BETWEEN ? AND ? ORDER BY spent_on DESC, id DESC",
+            (start.isoformat(), end.isoformat())).fetchall()]
 
     # -- memory -------------------------------------------------------------
     def remember(self, key, value) -> dict:
@@ -589,6 +620,15 @@ TOOLS: list[dict] = [
                            "description": "Only when the user is unemployed or gives no number of years; "
                                           "otherwise pass years_in_job."},
         }, ["loan_amount", "months"]),
+    },
+    {
+        "name": "search_guides",
+        "description": "Search the library of money guides (budgeting, emergency funds, equb and iddir, saving for "
+                       "goals and holidays, cutting everyday spending, mobile money safety and scams, borrowing, "
+                       "small business money, irregular income, and what this assistant can and cannot do). Use it "
+                       "for general advice and how-to questions, then answer from the passages it returns.",
+        "input_schema": _obj({"query": {"type": "string", "description": "The question or topic in plain words."}},
+                             ["query"]),
     },
     {
         "name": "remember",

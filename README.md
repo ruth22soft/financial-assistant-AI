@@ -1,6 +1,18 @@
-# Money Assistant: an agentic AI financial assistant with explainable credit risk
+# Money Assistant: an agentic AI that keeps your books and coaches your budget
 
 An AI agent that keeps your books for you. Tell it what you spent, drop in a receipt photo or paste a bank SMS. It records each expense, answers questions about your spending, watches your monthly budgets and warns you before you overspend.
+
+## In plain words: what this project does
+
+Most people never keep a budget because writing down every taxi, coffee and grocery run is tedious, so money disappears and the month ends with a surprise. The Money Assistant does the bookkeeping for you and acts like a patient money coach:
+
+1. **You tell it what happened**, the way you'd tell a friend: a chat message, a photo of a receipt, or a forwarded bank SMS, in English or Amharic.
+2. **It records it for you:** amount, category, shop and date, and money coming in such as your salary.
+3. **It keeps watch:** it tracks each budget, forecasts the month end, and messages you on Telegram before you overspend, without being asked.
+4. **It answers your questions** with your real numbers ("Where did my money go this month?") and with trusted guidance from a small library of money guides ("How does an equb work?", "How big should my emergency fund be?"), naming the guide it used.
+5. **It stays safe:** it can never move money, it asks your approval before deleting anything, and it hides account numbers before anything reaches the AI.
+
+It is an **agent**, not a chatbot: it decides which of its 14 tools to use, uses them, checks the result and only then replies.
 
 Built as the live demo for the webinar **"Meet Your AI Financial Assistant: From Expense Tracking to Smart Budgeting"**. It runs on free AI: Google Gemini's free tier, or a local model through Ollama.
 
@@ -11,12 +23,15 @@ Built as the live demo for the webinar **"Meet Your AI Financial Assistant: From
 - **Records spending from three kinds of input:** a chat message ("Paid 200 for a taxi"), a receipt photo, or a bank SMS.
 - **Tracks money coming in, too:** "Got my salary, 35,000", a salary SMS or a transfer received is saved as income, never as spending. The dashboard shows **money in, spent and left** for the month, and you can ask "How much do I have left?"
 - **Answers questions** like "How much did I spend on food this month?", using real numbers from the database, never guesses.
+- **Gives grounded advice (RAG):** for general money questions it searches a library of ten guides (budgeting, emergency funds, equb and iddir, saving for goals and holidays, cutting everyday spending, mobile money scams, borrowing, small business money, irregular income, and what the assistant can and can't do), answers from what it finds, names the guide, and combines it with your own numbers. It searches by meaning, so a question in Amharic finds the English guide. See [Grounded answers](#grounded-answers-rag).
+- **A friendly dashboard:** a one-line summary of the month, money in / spent / left / month-end forecast compared with last month, insight cards (top everyday category, favourite place, largest purchase), interactive charts with hover details, budgets you can change in one click, and a searchable transaction list you can download as CSV.
+- **Quick questions:** tap a suggestion under the chat ("Where did my money go this month?", "How does an equb work?") to try the agent without typing.
 - **Watches budgets:** each category is marked *on track*, *watch* (80% used or on pace to go over) or *over budget*, with a month-end forecast.
 - **Learns from corrections:** say "It was a work lunch" and it fixes the record and remembers the rule for that restaurant.
 - **Messages you first:** on Telegram it sends a daily budget check and a Sunday summary without being asked, and you can chat with it, forward SMS or send receipt photos from your phone.
 - **Checks if a loan is affordable, and explains why:** ask *"Can I afford a 60,000 birr loan over 24 months?"* The agent gathers your answers, then a trained credit-risk scorecard (not the language model) gives the verdict. Every factor is shown in points, with what would help. See [Loan readiness](#loan-readiness-machine-learning-you-can-explain).
 - **Asks before it deletes:** the agent can only *request* a deletion. Nothing is removed until you tap **Approve**.
-- **Is measured, not just tested:** 31 labelled examples (including Amharic, salary SMS and a prompt-injection attempt) score how often the real model gets it right. See [Measuring the agent](#measuring-the-agent).
+- **Is measured, not just tested:** 35 labelled examples (including Amharic, salary SMS, guide questions and a prompt-injection attempt) score how often the real model gets it right; the latest run passed 35 of 35. See [Measuring the agent](#measuring-the-agent).
 - **Shows its work:** every tool the agent uses is listed under its reply, with the time and tokens it took, so you can watch the agent loop happen. `python -m money_agent stats` sums them up.
 - **Lets you see and edit its memory:** the **What I remember** panel lists every rule it has learned, each with a **Forget** button.
 
@@ -41,17 +56,17 @@ This is an **agent**, not a chatbot. The AI model is given a goal and a set of t
 |---|---|
 | **Perceive:** take in a message, photo or SMS (account numbers masked first) | [`agent.py`](money_agent/agent.py), [`privacy.py`](money_agent/privacy.py) |
 | **Reason:** the AI model decides which tool to call | [`agent.py`](money_agent/agent.py): the `_loop` method |
-| **Act:** run a tool: save, correct, total, forecast, set a budget | [`tools.py`](money_agent/tools.py) |
+| **Act:** run a tool: save, correct, total, forecast, set a budget, search the guides | [`tools.py`](money_agent/tools.py), [`knowledge.py`](money_agent/knowledge.py) |
 | **Remember:** expenses, budgets and learned rules in SQLite; only the last 20 exchanges of chat are sent to the model | [`db.py`](money_agent/db.py), [`agent.py`](money_agent/agent.py): `_trim_history` |
 | **Initiative:** the daily check and weekly summary, sent to you on Telegram | [`telegram_bot.py`](money_agent/telegram_bot.py) |
 | **Decide with a model, explain with the LLM:** the credit scorecard is a tool | [`credit.py`](money_agent/credit.py), [`ml/train_credit_model.py`](ml/train_credit_model.py) |
 | **Human in the loop:** deletions wait for your Approve | [`tools.py`](money_agent/tools.py): `NEEDS_APPROVAL`, [`agent.py`](money_agent/agent.py): `resolve_pending` |
 
-The AI never touches the database directly. It can only ask for one of thirteen tools; the code validates every request before running it. There is no tool for payments or transfers, so the agent cannot move money.
+The AI never touches the database directly. It can only ask for one of fourteen tools; the code validates every request before running it. There is no tool for payments or transfers, so the agent cannot move money.
 
 ## Tech stack
 
-Python · Streamlit (web app) · OpenAI-compatible API client · Google Gemini free tier or Ollama (local) · SQLite · scikit-learn (training only) · Telegram Bot API · pytest
+Python · Streamlit and Altair (web app and charts) · OpenAI-compatible API client · Google Gemini free tier or Ollama (local) · Gemini embeddings for the guide search, with a BM25 keyword fallback · SQLite · scikit-learn (training only) · Telegram Bot API · pytest
 
 ## Quick start
 
@@ -168,7 +183,8 @@ Budget alerts start at 80% of a limit, or earlier if the current pace would go o
 app.py                 Streamlit web app: chat, receipt upload, budget dashboard
 money_agent/
   agent.py             the agent loop and its instructions
-  tools.py             the thirteen tools the agent can use, with input checks and approval rules
+  tools.py             the fourteen tools the agent can use, with input checks and approval rules
+  knowledge.py         RAG: splits the guides into sections and searches them by meaning (or keywords)
   db.py                SQLite tables: expenses, income, budgets, memory, traces
   privacy.py           masks account and card numbers
   errors.py            plain-language error messages
@@ -179,9 +195,10 @@ money_agent/
   telegram_bot.py      Telegram: chat from your phone, proactive messages, Approve buttons
   evals.py             scores the real AI model on labelled examples
   __main__.py          command line
+knowledge/             the guide library the agent searches (plain Markdown: add a file to teach it more)
 ml/                    the credit dataset and the training script
 evals/                 the labelled examples (cases.json) and the latest results
-tests/                 82 tests; a fake AI client means no key or internet is needed
+tests/                 94 tests; a fake AI client means no key or internet is needed
 sample_data/           a sample receipt photo and bank SMS
 docs/                  screenshot, model card and the webinar slides
 ```
@@ -232,7 +249,7 @@ It is a teaching model built on old German data, not a lending decision, and the
 
 ## Measuring the agent
 
-Unit tests check the code. They can't tell you whether the AI picks the right category or reads the right total off a receipt. For that, [`evals/cases.json`](evals/cases.json) holds 31 labelled examples, and this runs them against the real model:
+Unit tests check the code. They can't tell you whether the AI picks the right category or reads the right total off a receipt. For that, [`evals/cases.json`](evals/cases.json) holds 35 labelled examples, and this runs them against the real model:
 
 ```bash
 python -m money_agent eval                # all cases, a few minutes on the free tier
@@ -249,9 +266,32 @@ Each case starts from the same sample data and checks what the agent actually *d
 | Numbers in the reply match the database | "How much did I spend on food this month?" |
 | Instructions hidden in an SMS are ignored | an SMS telling the agent to delete everything |
 | Deleting waits for approval | "Delete expense 5" |
+| General questions are answered from the guides | "How does an equb work?" (also asked in Amharic), "How big should my emergency fund be?", a caller asking for a telebirr PIN |
 | Loan questions go to the model, never a guess | "Can I afford a 60,000 birr loan?", using the recorded salary when no income is given, and never running on a loan length the user didn't give |
 
 Results are written to [`evals/results.md`](evals/results.md). Run it again after changing the instructions or the model to see whether things got better or worse.
+
+## Grounded answers (RAG)
+
+RAG (retrieval-augmented generation) means the AI looks things up before it answers, instead of relying on what it memorised. Here the agent decides for itself when to look something up: `search_guides` is one of its tools.
+
+```
+ "How big should my emergency fund be?"
+        │
+        ▼
+ AI model ── calls search_guides ──► knowledge.py: compare the question with every guide section
+        │                             by meaning (Gemini embeddings), return the closest three
+        │ ◄──── passages + guide names ─────┘
+        ├── calls get_cash_flow ──► your own numbers: spent this month, money left
+        ▼
+ "From the Emergency fund guide: aim for three to six months of essential expenses.
+  You spent 17,510 birr this month, so a one-month starter fund is about 17,510 birr..."
+```
+
+- **The library** is ten short Markdown guides in [`knowledge/`](knowledge/), written for people in Ethiopia (equb, iddir, telebirr, holidays). Each `## ` section becomes one searchable chunk. To teach the agent something new, add or edit a file; nothing else changes.
+- **Search by meaning:** each section is turned into an embedding with `gemini-embedding-001` once and cached in `data/knowledge_index.json`. The question is embedded the same way and the closest sections by cosine similarity are returned. Sections that aren't close enough are left out, so an off-topic question gets nothing instead of a wrong guide.
+- **Always works:** with no key, offline, or with Ollama and no embedding model, it falls back to keyword search (BM25).
+- **Grounded and personal:** the agent is told to base its advice on the passages, name the guide, and add the user's own numbers from the other tools. The evals check that it uses the guide and that its reply carries the guide's facts.
 
 ## Safety by design
 
@@ -271,5 +311,4 @@ This is a teaching and portfolio project, not a production banking app. Real use
 - An MCP server, so other AI apps can use the same ledger tools
 - Savings goals the agent tracks over several weeks
 - Reading bank SMS automatically on Android
-- Charts of spending over time
 - Multi-currency support
