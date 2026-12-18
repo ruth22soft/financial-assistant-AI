@@ -13,9 +13,9 @@ def test_app_loads_and_shows_sample_data(tmp_path, monkeypatch):
 
     at = AppTest.from_file("../app.py", default_timeout=30).run()
     assert not at.exception
-    assert any("No spending recorded yet" in i.value for i in at.info)  # empty state first
+    assert any("Nothing here yet" in i.value for i in at.info)  # empty state first
 
-    next(b for b in at.sidebar.button if b.label == "Load sample data").click().run()
+    next(b for b in at.sidebar.button if b.label == "Try with example money").click().run()
     assert not at.exception
     assert at.session_state.ledger.check_budgets()["budgets"], "budgets should be loaded"
     assert len(at.dataframe) == 2  # recent expenses, and money in this month (the sample salary)
@@ -33,7 +33,7 @@ def test_demo_mode_gives_each_visitor_sample_data(tmp_path, monkeypatch):
     assert not (tmp_path / "money.db").exists()  # nothing written to disk
 
     at.chat_input[0].set_value("Paid 200 for a taxi").run()  # limit is 0, so no AI call is made
-    assert "used all the free demo requests" in at.session_state.chat[-1]["text"]
+    assert "used all the free questions" in at.session_state.chat[-1]["text"]
 
 
 class _FakeClient:
@@ -60,7 +60,7 @@ def test_visitor_can_paste_their_own_key(tmp_path, monkeypatch):
 
     at = AppTest.from_file("../app.py", default_timeout=30).run()
     at.chat_input[0].set_value("Paid 30 for taxi").run()
-    assert "paste a free Gemini API key in the sidebar" in at.session_state.chat[-1]["text"]
+    assert "I need a free key from Google" in at.session_state.chat[-1]["text"]
 
     at.sidebar.text_input(key="visitor_key").input("  visitor-key-123  ").run()
     at.chat_input[0].set_value("Paid 30 for taxi").run()
@@ -72,9 +72,9 @@ def test_visitor_can_paste_their_own_key(tmp_path, monkeypatch):
 def test_dashboard_tabs_and_budget_form(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "money.db")
     at = AppTest.from_file("../app.py", default_timeout=30).run()
-    next(b for b in at.sidebar.button if b.label == "Load sample data").click().run()
-    assert [t.label for t in at.tabs] == ["Overview", "Spending", "Budgets", "Transactions"]
-    assert [m.label for m in at.metric] == ["Money in", "Spent", "Left", "Month-end"]
+    next(b for b in at.sidebar.button if b.label == "Try with example money").click().run()
+    assert [t.label for t in at.tabs] == ["Overview", "Spending", "Budgets", "History"]
+    assert [m.label for m in at.metric] == ["Money in", "Spent", "Left", "By month end"]
 
     form_select = next(s for s in at.selectbox if s.label == "Category")
     form_select.set_value("Education")
@@ -111,3 +111,19 @@ def test_a_ledger_from_before_an_update_is_replaced(tmp_path, monkeypatch):
     at.run()
     assert not at.exception
     assert at.session_state.ledger.get_cash_flow("this_month")["money_in"] > 0
+
+
+def test_what_i_did_is_in_plain_words(tmp_path, monkeypatch):
+    from test_agent_loop import FakeClient, call, completion
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "money.db")
+    monkeypatch.setattr(config, "api_key", lambda: "test-key")
+    fake = FakeClient([completion(tool_calls=[call("c1", "add_expense", {"amount": 200, "category": "Transport"})]),
+                       completion(content="Saved 200 birr under Transport.")])
+    monkeypatch.setattr(agent_module, "make_client", lambda key=None: fake)
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    at.chat_input[0].set_value("Paid 200 for a taxi").run()
+    assert not at.exception
+    steps = next(e for e in at.expander if e.label.startswith("What I did"))
+    assert steps.label == "What I did (1 step)"
+    assert "Saved 200 birr under Transport" in steps.markdown[0].value
+    assert "add_expense" not in steps.markdown[0].value and "tokens" not in at.caption[-1].value

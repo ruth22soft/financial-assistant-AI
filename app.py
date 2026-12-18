@@ -36,7 +36,7 @@ st.set_page_config(page_title="Money Assistant", page_icon=":material/account_ba
 
 STATUS = {  # fill, icon, label: a status always shows an icon and a word, never color alone
     "ok": ("#2E58CC", "✓", "On track"),
-    "watch": ("#E8A10E", "!", "Watch"),
+    "watch": ("#E8A10E", "!", "Getting close"),
     "over": ("#D03B3B", "✕", "Over budget"),
 }
 
@@ -67,7 +67,20 @@ st.markdown("""
   .factor-track::before { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: color-mix(in srgb, currentColor 30%, transparent); }
   .factor-bar { position: absolute; top: 0; height: 12px; }
   .factor-value { text-align: right; font-variant-numeric: tabular-nums; color: color-mix(in srgb, currentColor 72%, transparent); }
-  .action { font-family: ui-monospace, Menlo, monospace; font-size: 0.82rem; color: color-mix(in srgb, currentColor 72%, transparent); margin: 2px 0; }
+  /* Friendly look: a warm header, soft rounded cards, and a coloured summary card. */
+  .hero { padding: 6px 0 10px; }
+  .hero-hi { font-size: 1rem; font-weight: 600; color: #1F9D63; }
+  .hero h1 { font-size: 2.3rem; margin: 0; padding: 0; line-height: 1.2; }
+  .hero p { margin: 6px 0 0; max-width: 46rem; font-size: 1.02rem; color: color-mix(in srgb, currentColor 75%, transparent); }
+  [data-testid="stMetric"] { border-radius: 14px; background: color-mix(in srgb, currentColor 3%, transparent); }
+  [data-testid="stMetricValue"] { font-size: 1.7rem; font-weight: 650; }
+  [data-testid="stVerticalBlockBorderWrapper"], [data-testid="stExpander"] details { border-radius: 14px; }
+  [class*="st-key-headline_"] { border-radius: 14px; padding: 12px 16px 2px; border-left: 6px solid; margin-bottom: 6px; }
+  .st-key-headline_good { border-left-color: #1F9D63; background: color-mix(in srgb, #1F9D63 12%, transparent); }
+  .st-key-headline_careful { border-left-color: #E8A10E; background: color-mix(in srgb, #E8A10E 14%, transparent); }
+  .st-key-headline_over { border-left-color: #D03B3B; background: color-mix(in srgb, #D03B3B 12%, transparent); }
+  [data-testid="stSidebar"] h3 { font-size: 1.05rem; padding-top: 0.4rem; }
+  .stButton button, .stDownloadButton button, .stLinkButton a { border-radius: 10px; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -121,8 +134,8 @@ def get_agent() -> MoneyAgent | None:
 def no_key_message() -> str:
     if config.PROVIDER != "gemini":
         return missing_key_message()
-    return (f"To start, paste a free Gemini API key in the sidebar under **Your AI key**. "
-            f"You can get one in a minute at {KEY_PAGE} (sign in with Google, then click Create API key).")
+    return ("To start chatting, I need a free key from Google. Open **Your free Google key** in the side menu: "
+            f"you can get one in a minute at {KEY_PAGE} (sign in with Google, then click Create API key).")
 
 
 def _record_action(name: str, args: dict, output: str, is_error: bool) -> None:
@@ -142,8 +155,8 @@ def run_agent(user_text: str, call, image: bytes | None = None) -> None:
     if agent is None:
         reply = no_key_message()
     elif config.DEMO_MODE and shared and ss.ai_requests >= config.DEMO_MAX_AI_REQUESTS:
-        reply = ("You've used all the free demo requests for this session. Paste your own free Gemini key in "
-                 f"the sidebar under **Your AI key** to keep going (get one at {KEY_PAGE}).")
+        reply = ("You've used all the free questions in this demo. To keep going, add your own free key under "
+                 f"**Your free Google key** in the side menu (get one at {KEY_PAGE}).")
     else:
         if shared:
             ss.ai_requests += 1
@@ -169,25 +182,28 @@ def resolve_pending(approved: bool) -> None:
 
 # ---------------------------------------------------------------- pieces of the page
 def render_key_box() -> None:
+    """The Google key. Tucked away when the demo already has one; open when chatting needs it."""
     ss = st.session_state
-    st.header("Your AI key")
-    st.text_input("Gemini API key", type="password", key="visitor_key", placeholder="Paste your key (AIza...)",
-                  help="Free from Google AI Studio. Used only in this browser tab; never saved.")
     _, source = active_key()
-    if source == "visitor":
-        st.caption("Using your key. It stays in this browser tab only: it isn't saved and no one else can see it.")
-        if st.button("Check my key", width="stretch"):
-            ss.key_check = check_key(active_key()[0])
-        if ss.get("key_check"):
-            ok, message = ss.key_check
-            (st.success if ok else st.error)(message)
-    elif source == "shared":
-        left = max(0, config.DEMO_MAX_AI_REQUESTS - ss.ai_requests) if config.DEMO_MODE else None
-        extra = f" ({left} requests left in this session)" if left is not None else ""
-        st.caption(f"Optional: the demo's shared key is being used{extra}. Paste your own to remove the limit.")
-    else:
-        st.caption("Needed to chat. It's free and takes about a minute.")
-    st.link_button("Get a free key", KEY_PAGE, width="stretch")
+    title = "Your free Google key" + ("" if source == "none" else " (optional)")
+    with st.expander(title, icon=":material/key:", expanded=source == "none"):
+        if source == "none":
+            st.caption("The assistant needs a free key from Google to chat. It takes about a minute: sign in "
+                       "with Google, click **Create API key**, and paste it here.")
+        elif source == "shared":
+            left = max(0, config.DEMO_MAX_AI_REQUESTS - ss.ai_requests) if config.DEMO_MODE else None
+            extra = f" You have {left} free questions left." if left is not None else ""
+            st.caption(f"You can chat right away.{extra} Add your own free key to keep going without a limit.")
+        st.text_input("Key", type="password", key="visitor_key", placeholder="Paste your key here (AIza...)",
+                      help="Used only in this browser tab. It's never saved and no one else can see it.")
+        if source == "visitor":
+            st.caption("Using your key. It stays in this tab only.")
+            if st.button("Check my key", width="stretch"):
+                ss.key_check = check_key(active_key()[0])
+            if ss.get("key_check"):
+                ok, message = ss.key_check
+                (st.success if ok else st.error)(message)
+        st.link_button("Get a free key", KEY_PAGE, width="stretch", icon=":material/open_in_new:")
 
 
 def explain(exc: Exception) -> str:
@@ -195,7 +211,11 @@ def explain(exc: Exception) -> str:
     message = friendly_error(exc) or f"Something went wrong: {exc}"
     if "API key was rejected" in message and active_key()[1] == "visitor":
         return ("Google rejected that key. Copy it again from AI Studio (it usually starts with AIza) and paste "
-                "the whole key in the sidebar, with no spaces.")
+                "the whole key under **Your free Google key**, with no spaces.")
+    if any(w in message for w in (".env", "MONEY_AGENT_", "isn't allowed to use that model")):
+        # A setup problem on the app owner's side: nothing the visitor can fix, so don't show settings names.
+        return ("Sorry, I can't reach my AI helper right now. Please try again in a few minutes, or add your own "
+                "free key under **Your free Google key** in the side menu.")
     return message
 
 
@@ -212,73 +232,97 @@ def check_key(key: str) -> tuple[bool, str]:
 def render_sidebar() -> None:
     ss = st.session_state
     with st.sidebar:
-        if config.PROVIDER == "gemini":
-            render_key_box()
-            st.divider()
-        st.header("Add spending")
-
-        st.subheader("Receipt photo")
-        upload = st.file_uploader("Drop a photo of a receipt", type=["png", "jpg", "jpeg", "webp"],
+        st.subheader(":material/receipt_long: Add a receipt")
+        upload = st.file_uploader("Take or choose a photo of a receipt", type=["png", "jpg", "jpeg", "webp"],
                                   key=f"receipt_{ss.upload_key}")
-        note = st.text_input("Note (optional)", placeholder="e.g. work lunch", key=f"note_{ss.upload_key}")
         if upload is not None:
             st.image(upload, width=160)
-            if st.button("Read receipt", type="primary", width="stretch"):
+            note = st.text_input("Anything to add? (optional)", placeholder="e.g. work lunch",
+                                 key=f"note_{ss.upload_key}")
+            if st.button("Read this receipt", type="primary", width="stretch", icon=":material/document_scanner:"):
                 data, media_type = upload.getvalue(), upload.type
                 ss.upload_key += 1
-                run_agent(f"Receipt photo: {upload.name}" + (f" ({note})" if note else ""),
+                run_agent("Here's a receipt" + (f" ({note})" if note else ""),
                           lambda a: a.send_receipt_bytes(data, media_type, note), image=data)
 
-        st.subheader("Bank SMS")
-        sms = st.text_area("Paste the text of a bank SMS", height=100,
+        st.subheader(":material/sms: Paste a bank message")
+        sms = st.text_area("Copy a text message from your bank or telebirr and paste it here", height=96,
                            placeholder="Your account 1000123456789 was debited ETB 80.00 at ...")
-        if st.button("Record from SMS", width="stretch", disabled=not sms.strip()):
-            run_agent("Bank SMS (account numbers masked before sending)", lambda a: a.send_sms(sms))
+        if st.button("Add from this message", width="stretch", disabled=not sms.strip()):
+            run_agent("Here's a message from my bank", lambda a: a.send_sms(sms))
 
         st.divider()
-        st.header("Ask the agent")
-        if st.button("Daily budget check", width="stretch"):
-            run_agent("Run the daily budget check", lambda a: a.daily_check())
-        if st.button("Weekly summary", width="stretch"):
-            run_agent("Give me the weekly summary", lambda a: a.weekly_summary())
+        st.subheader(":material/forum: Quick check-ins")
+        if st.button("How am I doing today?", width="stretch", icon=":material/today:"):
+            run_agent("How am I doing today?", lambda a: a.daily_check())
+        if st.button("Sum up my week", width="stretch", icon=":material/date_range:"):
+            run_agent("Sum up my week", lambda a: a.weekly_summary())
 
         st.divider()
         render_memory()
 
         st.divider()
-        st.header("Data")
-        if st.button("Load sample data", width="stretch",
-                     help="Replaces everything with about six weeks of made-up spending, a monthly salary and budgets."):
+        if st.button("Try with example money", width="stretch", icon=":material/auto_awesome:",
+                     help="Fills the app with about six weeks of made-up spending, a monthly salary and budgets. "
+                          "It replaces what's there now."):
             seed(ss.ledger, reset=True)
             ss.chat, ss.agent, ss.last_loan = [], None, None
             st.rerun()
-        if config.DEMO_MODE:
-            used = ss.ai_requests
-            st.caption(f"Demo session: {used} of {config.DEMO_MAX_AI_REQUESTS} AI requests used. "
-                       f"AI model: {config.MODEL}. Account numbers are masked before anything is sent to the AI.")
-        else:
-            st.caption(f"AI model: {config.MODEL} via {config.PROVIDER}. Data is stored on this computer in "
-                       f"{config.DB_PATH.name}. Account numbers are masked before anything is sent to the AI.")
+        if config.PROVIDER == "gemini":
+            render_key_box()
+        st.caption(":material/lock: Your account numbers are hidden before anything is sent to the AI, "
+                   "and the assistant can never move money.")
 
 
 def trace_line(t: dict) -> str:
-    """e.g. "2 model calls · 1.8 s · 1,930 tokens": what one reply cost."""
-    parts = [f"{t['steps']} model call{'s' if t['steps'] != 1 else ''}", f"{t['seconds']:.1f} s"]
-    if t.get("prompt_tokens") is not None and t.get("completion_tokens") is not None:
-        parts.append(f"{t['prompt_tokens'] + t['completion_tokens']:,} tokens")
-    return " · ".join(parts)
+    """e.g. "Answered in 1.8 seconds". The technical details (model calls, tokens) are in
+    `python -m money_agent stats`, not on the page."""
+    return f"Answered in {t['seconds']:.1f} seconds"
+
+
+def _amount(value) -> str:
+    return f"{value:,.0f}" if isinstance(value, (int, float)) and not isinstance(value, bool) else str(value)
+
+
+# What each tool did, in words anyone can follow. Shown under a reply as "What I did".
+DID = {
+    "add_expense": lambda a: f"Saved {_amount(a.get('amount'))} birr under {a.get('category', 'spending')}",
+    "update_expense": lambda a: "Corrected a saved payment",
+    "delete_expense": lambda a: "Asked you before deleting a payment",
+    "list_expenses": lambda a: "Looked at your recent payments",
+    "get_spending": lambda a: "Added up your spending",
+    "add_income": lambda a: f"Saved {_amount(a.get('amount'))} birr as money in",
+    "delete_income": lambda a: "Asked you before deleting money in",
+    "get_cash_flow": lambda a: "Checked your money in and what's left",
+    "set_budget": lambda a: f"Set the {a.get('category', '')} budget to {_amount(a.get('monthly_limit'))} birr",
+    "check_budgets": lambda a: "Checked your budgets",
+    "forecast_month": lambda a: "Worked out where this month is heading",
+    "check_loan_readiness": lambda a: "Ran the loan check",
+    "search_guides": lambda a: "Looked it up in the money guides",
+    "remember": lambda a: "Remembered this for next time",
+}
+
+
+def did_line(name: str, args: dict, is_error: bool) -> str:
+    try:
+        text = DID[name](args)
+    except Exception:  # an unexpected argument shape: still say something sensible
+        text = name.replace("_", " ").capitalize()
+    return f":material/warning: Tried to {text[0].lower() + text[1:]}, but something was missing" if is_error \
+        else f":material/check: {text}"
 
 
 def render_memory() -> None:
     """What the agent has learned about you. It goes into every conversation, so you can remove it."""
     ledger: Ledger = st.session_state.ledger
-    st.header("What I remember")
+    st.subheader(":material/psychology: Things I remember")
     memories = ledger.memories()
     if not memories:
-        st.caption("Nothing yet. Correct a category (\"It was a work lunch\") and the agent may save a rule.")
+        st.caption("Nothing yet. If you correct me (\"That was a work lunch\"), I'll remember it for next time.")
     for i, (key, value) in enumerate(memories.items()):
         text, button = st.columns([5, 2], vertical_alignment="center")
-        text.caption(f"**{key}**: {value}")
+        name = key.split(":", 1)[-1].strip()  # "merchant:Habesha Restaurant" -> "Habesha Restaurant"
+        text.caption(f"**{name}**: {value}")
         if button.button("Forget", key=f"forget_{i}"):
             ledger.forget(key)
             st.rerun()
@@ -286,13 +330,15 @@ def render_memory() -> None:
 
 def render_chat() -> None:
     ss = st.session_state
-    st.subheader("Chat")
+    st.subheader(":material/chat: Chat with your assistant")
     box = st.container(height=560, border=True)
     with box:
         if not ss.chat:
             with st.chat_message("assistant"):
-                st.write("Hi! Tell me what you spent, drop a receipt photo in the sidebar, or ask about your "
-                         "budget. For example: *Paid 200 for a taxi* or *How much did I spend on food this month?*")
+                st.markdown("Hi! 👋 I'm your money assistant. Just tell me about your money in your own words:\n\n"
+                            "- *Paid 200 for a taxi*\n- *Got my salary, 35,000*\n"
+                            "- *How much did I spend on food this month?*\n\n"
+                            "You can also paste a message from your bank, or add a receipt photo in the side menu.")
         for msg in ss.chat:
             with st.chat_message(msg["role"]):
                 if msg.get("image"):
@@ -300,17 +346,14 @@ def render_chat() -> None:
                 st.write(msg["text"])
                 actions = msg.get("actions") or []
                 if actions:
-                    with st.expander(f"Agent actions ({len(actions)})"):
+                    with st.expander(f"What I did ({len(actions)} step{'s' if len(actions) != 1 else ''})"):
                         for name, args, is_error in actions:
-                            shown = ", ".join(f"{k}={v!r}" for k, v in args.items())
-                            mark = "✕" if is_error else "→"
-                            st.markdown(f'<div class="action">{mark} {html.escape(name)}({html.escape(shown)})</div>',
-                                        unsafe_allow_html=True)
+                            st.markdown(did_line(name, args, is_error))
                 if msg.get("trace"):
                     st.caption(trace_line(msg["trace"]))
         if ss.agent is not None and ss.agent.pending:  # human in the loop: the agent asked, you decide
             with st.container(border=True):
-                st.markdown("**Waiting for your approval**")
+                st.markdown("**:material/front_hand: Please confirm before I do this**")
                 for action in ss.agent.pending:
                     st.write(action["summary"])
                 approve, cancel = st.columns(2)
@@ -321,7 +364,7 @@ def render_chat() -> None:
     for row, chips in enumerate(QUICK_QUESTIONS):  # two short rows: chips don't wrap on their own
         st.pills("Try asking", list(chips), key=f"quick_pick_{row}", on_change=_queue_quick_question,
                  args=(f"quick_pick_{row}",), label_visibility="collapsed")
-    if prompt := st.chat_input("Paid 200 for a taxi"):
+    if prompt := st.chat_input("Type here, e.g. Paid 200 for a taxi"):
         run_agent(prompt, lambda a: a.ask(prompt))
     if queued := ss.pop("queued_question", None):
         run_agent(queued, lambda a: a.ask(queued))
@@ -350,14 +393,14 @@ def _meter(b: dict) -> str:
     track = f"color-mix(in srgb, {fill} 20%, transparent)"  # a tint of the fill, on any background
     pct = min(100, b["used_pct"])
     tip = (f"{b['category']}: {b['month_spent_in_category']:,.0f} of {b['monthly_limit']:,.0f} birr used. "
-           f"At this pace: {b['projected_month_total']:,.0f} birr by month end.")
+           f"At this rate: about {b['projected_month_total']:,.0f} birr by the end of the month.")
     return f"""
 <div class="meter-row" title="{html.escape(tip)}">
   <div class="meter-head"><b>{html.escape(b['category'])}</b>
     <span>{b['month_spent_in_category']:,.0f} / {b['monthly_limit']:,.0f} birr</span></div>
   <div class="meter-track" style="background:{track}"><div class="meter-fill" style="width:{pct}%;background:{fill}"></div></div>
   <div class="meter-foot"><span class="status-badge"><span class="status-dot" style="background:{fill}">{icon}</span>{label}</span>
-    <span>{b['used_pct']}% used · pace {b['projected_month_total']:,.0f}</span></div>
+    <span>{b['used_pct']}% used · heading for {b['projected_month_total']:,.0f}</span></div>
 </div>"""
 
 
@@ -374,13 +417,26 @@ def _words(key: str) -> str:
     return key.replace("_", " ").replace(" pct", "%").capitalize()
 
 
+FACTOR_NAMES = {  # the scorecard's questions, in everyday words
+    "checking_account": "Bank balance", "credit_history": "Past loans", "purpose": "What the loan is for",
+    "savings": "Savings", "employment": "Time in your job", "guarantor": "Someone backing you",
+    "property": "Things you own", "other_loans": "Other repayments", "housing": "Your home",
+    "loans_at_this_bank": "Loans with this lender", "job": "Kind of work", "loan_length": "How long the loan is",
+    "repayment_burden": "Monthly payment vs. spare money",
+}
+
+
+def _factor(key: str) -> str:
+    return FACTOR_NAMES.get(key, _words(key))
+
+
 def _factor_row(f: dict, widest: int) -> str:
     """One diverging bar: points that help grow right of the centre line, points that hurt grow left."""
     half = 50 * abs(f["points"]) / widest
     side = "left:50%;border-radius:0 4px 4px 0" if f["points"] >= 0 else "right:50%;border-radius:4px 0 0 4px"
     color = HELPS if f["points"] >= 0 else HURTS
-    tip = f"{_words(f['factor'])}: {_words(f['answer'])}, {f['points']:+d} points"
-    return (f'<div class="factor" title="{html.escape(tip)}"><div class="factor-label">{html.escape(_words(f["factor"]))}'
+    tip = f"{_factor(f['factor'])}: {_words(f['answer'])}, {f['points']:+d} points"
+    return (f'<div class="factor" title="{html.escape(tip)}"><div class="factor-label">{html.escape(_factor(f["factor"]))}'
             f'<small>{html.escape(_words(f["answer"]))}</small></div>'
             f'<div class="factor-track"><div class="factor-bar" style="{side};width:{half:.1f}%;background:{color}"></div></div>'
             f'<div class="factor-value">{f["points"]:+d}</div></div>')
@@ -390,37 +446,39 @@ def render_loan_check(loan: dict) -> None:
     """The scorecard's verdict and exactly why: the explainable-AI part of the demo."""
     color, icon, label = VERDICT[loan["verdict"]]
     with st.container(border=True):
-        st.markdown(f"**Loan check:** {loan['loan_amount']:,} birr over {loan['months']} months")
+        st.markdown(f"**Can I afford it?** {loan['loan_amount']:,} birr, paid back over {loan['months']} months")
         st.markdown(f'<span class="status-badge"><span class="status-dot" style="background:{color}">{icon}</span>'
                     f'{label}</span>', unsafe_allow_html=True)
         share = loan["repayment_share_of_money_left_pct"]
-        tiles = [("Chance of repaying", f"{loan['chance_of_repaying_pct']}%"),
-                 ("Score", str(loan["score"])),
-                 ("Per month (birr)", f"{loan['monthly_repayment']:,}"),
-                 ("Of money left", f"{share}%" if share is not None else "—")]
+        tiles = [("Chance of paying it back", f"{loan['chance_of_repaying_pct']}%"),
+                 ("Monthly payment (birr)", f"{loan['monthly_repayment']:,}"),
+                 ("Of your spare money", f"{share}%" if share is not None else "—"),
+                 ("Score (average: 500)", str(loan["score"]))]
         st.markdown('<div class="tiles">' + "".join(
             f'<div class="tile" title="{t}"><div class="tile-label">{t}</div><div class="tile-value">{v}</div></div>'
             for t, v in tiles) + "</div>", unsafe_allow_html=True)
         for rule in loan["rules_failed"]:
-            st.caption(f"Rule: {rule}")
+            st.caption(f":material/info: {rule}")
         if loan["factors"]:
-            st.markdown("**Why this score** · the average applicant scores 500")
+            st.markdown("**Why?** What helped and what held it back")
             widest = max(abs(f["points"]) for f in loan["factors"]) or 1
             st.markdown("".join(_factor_row(f, widest) for f in loan["factors"]), unsafe_allow_html=True)
             st.caption(f'<span style="color:{HELPS}">■</span> helps  <span style="color:{HURTS}">■</span> hurts. '
-                       "Points are exact for this model, not an estimate.", unsafe_allow_html=True)
-            with st.expander("As a table"):
-                st.dataframe([{"Factor": _words(f["factor"]), "Answer": _words(f["answer"]), "Points": f["points"]}
+                       "Each bar shows exactly how many points that answer added or took away.", unsafe_allow_html=True)
+            with st.expander("Show as a list"):
+                st.dataframe([{"About": _factor(f["factor"]), "Your answer": _words(f["answer"]), "Points": f["points"]}
                               for f in loan["factors"]], hide_index=True, width="stretch")
         for alt in loan["what_would_help"]:
-            st.caption(f"What would help: {alt['loan_amount']:,} birr over {alt['months']} months "
-                       f"→ {VERDICT[alt['verdict']][2].lower()}, {alt['chance_of_repaying_pct']}% chance of repaying.")
-        st.caption(loan["about_the_model"] + " [Model card](https://github.com/ruth22soft/financial-assistant-AI/"
+            st.caption(f":material/lightbulb: What would help: {alt['loan_amount']:,} birr over {alt['months']} "
+                       f"months would be {VERDICT[alt['verdict']][2].lower()}, a {alt['chance_of_repaying_pct']}% "
+                       "chance of paying it back.")
+        st.caption("This is a learning tool built from old example loans, not a bank's decision. "
+                   "[How this check works](https://github.com/ruth22soft/financial-assistant-AI/"
                    "blob/main/docs/model_card.md)")
 
 
 SERIES = "#257de0"  # one blue for every spending chart: one series, so no legend is needed
-SOURCES = {"chat": "Chat", "sms": "Bank SMS", "receipt": "Receipt photo", "seed": "Sample data"}
+SOURCES = {"chat": "Chat", "sms": "Bank message", "receipt": "Receipt photo", "seed": "Example data"}
 PERIODS = {"This week": "this_week", "This month": "this_month", "Last month": "last_month",
            "Last 30 days": "last_30_days"}
 
@@ -439,22 +497,35 @@ def _spent_by_same_day_last_month(ledger: Ledger) -> float:
     return row[0]
 
 
-def _headline(flow: dict, budgets: dict) -> str:
-    """One sentence that says how the month is going, in plain words."""
+def _headline(flow: dict, budgets: dict) -> tuple[str, str]:
+    """How the month is going, in one or two plain sentences, and its mood: good, careful or over."""
     over = [b["category"] for b in budgets["budgets"] if b["status"] == "over"]
     watch = [b for b in budgets["budgets"] if b["status"] == "watch"]
     left = f"You have **{_birr(flow['left'])}** left this month." if flow["money_in"] else ""
     if over:
-        state = f":material/error: **{', '.join(over)}** {'is' if len(over) == 1 else 'are'} over budget."
+        mood = "over"
+        state = f"**{' and '.join(over)}** {'has' if len(over) == 1 else 'have'} gone over budget."
     elif watch:
         b = watch[0]
-        state = (f":material/warning: **{b['category']}** needs watching: on pace for {_birr(b['projected_month_total'])} "
-                 f"against a {_birr(b['monthly_limit'])} limit.")
+        mood = "careful"
+        state = (f"Careful with **{b['category']}**: at this rate it will reach {_birr(b['projected_month_total'])}, "
+                 f"more than your {_birr(b['monthly_limit'])} budget.")
     elif budgets["budgets"]:
-        state = ":material/check_circle: Every budget is on track."
+        mood, state = "good", "Every budget is on track. Nice work!"
     else:
-        state = "Set a budget to get warnings before you overspend."
-    return f"{left} {state}".strip()
+        mood, state = "good", "Set a budget and I'll warn you before you overspend."
+    return f"{left} {state}".strip(), mood
+
+
+MOODS = {"good": ":material/sentiment_satisfied:", "careful": ":material/visibility:", "over": ":material/priority_high:"}
+
+
+def _has_last_month_from_the_start(ledger: Ledger) -> bool:
+    """Only compare with last month when records go back to its first days; otherwise the
+    comparison is unfair (sample data, or someone who started using the app mid-month)."""
+    first = ledger.conn.execute("SELECT MIN(spent_on) FROM expenses").fetchone()[0]
+    last_start = (ledger.today.replace(day=1) - timedelta(days=1)).replace(day=1)
+    return bool(first) and date.fromisoformat(first) <= last_start  # rent on the 1st must be in it
 
 
 def _bar_chart(rows: list[dict], x: str, y: str, x_title: str, tooltip: list, horizontal: bool = False,
@@ -480,19 +551,23 @@ def render_overview(ledger: Ledger, budgets: dict) -> None:
     flow = ledger.get_cash_flow("this_month")
     month = ledger.get_spending("this_month")
     forecast = ledger.forecast_month()
-    st.markdown(_headline(flow, budgets))
+    text, mood = _headline(flow, budgets)
+    with st.container(key=f"headline_{mood}"):  # styled by its key in the CSS at the top
+        st.markdown(f"{MOODS[mood]} {text}")
 
-    last = _spent_by_same_day_last_month(ledger)
-    change = month["total"] - last
     a, b = st.columns(2)
     c, d = st.columns(2)
-    a.metric("Money in", f"{flow['money_in']:,.0f}", border=True, help="Birr received this month")
-    b.metric("Spent", f"{month['total']:,.0f}", f"{change:+,.0f} vs last month", delta_color="inverse",
-             border=True, help=f"Birr spent this month. Last month by the same day: {last:,.0f}")
-    c.metric("Left", f"{flow['left']:,.0f}", border=True, help="Money in minus spent, this month")
-    d.metric("Month-end", f"{forecast['projected_month_total']:,.0f}", f"{forecast['days_left']} days left",
+    a.metric("Money in", _birr(flow["money_in"]), border=True, help="Money you received this month")
+    if _has_last_month_from_the_start(ledger):
+        last = _spent_by_same_day_last_month(ledger)
+        b.metric("Spent", _birr(month["total"]), f"{month['total'] - last:+,.0f} vs. last month", delta_color="inverse",
+                 border=True, help=f"Spent this month so far. Last month by the same day: {_birr(last)}")
+    else:
+        b.metric("Spent", _birr(month["total"]), border=True, help="Spent this month so far")
+    c.metric("Left", _birr(flow["left"]), border=True, help="Money in, minus what you spent")
+    d.metric("By month end", _birr(forecast["projected_month_total"]), f"{forecast['days_left']} days to go",
              delta_color="off", delta_arrow="off", border=True,
-             help="Spending forecast for the whole month at the current pace")
+             help="What you'll have spent by the end of the month if you keep going like this")
 
     # Insights about everyday spending: fixed bills like rent are known in advance, so they're left out.
     everyday = [e for e in ledger.expenses_in("this_month") if e["category"] not in config.FIXED_CATEGORIES]
@@ -505,12 +580,12 @@ def render_overview(ledger: Ledger, budgets: dict) -> None:
                 by_shop[e["merchant"]] = by_shop.get(e["merchant"], 0) + e["amount"]
         top_cat = max(by_cat, key=by_cat.get)
         biggest = max(everyday, key=lambda e: e["amount"])
-        cards = [("Top everyday category", top_cat,
+        cards = [("Where most of it goes", top_cat,
                   f"{_birr(by_cat[top_cat])} · {round(100 * by_cat[top_cat] / total)}% of everyday spending")]
         if by_shop:
             shop = max(by_shop, key=by_shop.get)
             cards.append(("Favourite place", shop, f"{_birr(by_shop[shop])} this month"))
-        cards.append(("Largest everyday purchase", _birr(biggest["amount"]),
+        cards.append(("Biggest single buy", _birr(biggest["amount"]),
                       f"{biggest['merchant'] or biggest['category']}, "
                       f"{date.fromisoformat(biggest['spent_on']).strftime('%d %b')}"))
         cols = st.columns(len(cards))
@@ -520,8 +595,8 @@ def render_overview(ledger: Ledger, budgets: dict) -> None:
                 st.markdown(f"**{html.escape(value)}**")
                 st.caption(note)
 
-    st.markdown("**Everyday spending per day this month**")
-    st.caption("Fixed bills such as rent are left out, so day-to-day habits are easy to see.")
+    st.markdown("**What you spent each day**")
+    st.caption("Rent and other fixed bills are left out, so your day-to-day habits are easy to see.")
     days = [dict(r, label=date.fromisoformat(r["day"]).strftime("%-d"),
                  date=date.fromisoformat(r["day"]).strftime("%a %d %b"))
             for r in ledger.daily_spending("this_month", exclude=config.FIXED_CATEGORIES)]
@@ -537,7 +612,7 @@ def render_spending(ledger: Ledger) -> None:
     if not data["by_category"]:
         st.caption(f"No spending recorded for {choice.lower()}.")
         return
-    st.markdown(f"**{_birr(data['total'])}** across {data['number_of_expenses']} purchases")
+    st.markdown(f"**{_birr(data['total'])}** spent, over {data['number_of_expenses']} payments")
     rows = [dict(r, share=round(100 * r["total"] / data["total"])) for r in data["by_category"]]
     st.altair_chart(_bar_chart(rows, "total", "category", "Birr",
                                [alt.Tooltip("category:N", title="Category"),
@@ -546,7 +621,7 @@ def render_spending(ledger: Ledger) -> None:
                                 alt.Tooltip("count:Q", title="Purchases")], horizontal=True),
                     width="stretch")
     if data["top_merchants"]:
-        st.markdown("**Where it went most**")
+        st.markdown("**The places you spent the most**")
         for m in data["top_merchants"]:
             st.markdown(f"- {html.escape(m['merchant'])}: {_birr(m['total'])}")
 
@@ -557,9 +632,9 @@ def render_budgets(ledger: Ledger, budgets: dict) -> None:
         rows = sorted(budgets["budgets"], key=lambda b: (order[b["status"]], -b["used_pct"]))
         st.markdown("".join(_meter(b) for b in rows), unsafe_allow_html=True)
     else:
-        st.caption("No budgets yet. Set one below, or ask the assistant: “Set my food budget to 3,600”.")
+        st.caption("No budgets yet. Set one below, or just tell the assistant: “Set my food budget to 3,600”.")
     with st.form("budget_form", border=True):
-        st.markdown("**Set or change a budget**")
+        st.markdown("**:material/edit: Set or change a budget**")
         cat_col, amount_col = st.columns([3, 2])
         category = cat_col.selectbox("Category", config.CATEGORIES)
         limit = amount_col.number_input("Monthly limit (birr)", min_value=0, step=100, value=None,
@@ -577,7 +652,7 @@ def render_transactions(ledger: Ledger) -> None:
     period_col, cat_col = st.columns([2, 3])
     choice = period_col.selectbox("Period", list(PERIODS), index=1, key="tx_period")
     cats = cat_col.multiselect("Categories", config.CATEGORIES, key="tx_cats", placeholder="All categories")
-    search = st.text_input("Search", key="tx_search", placeholder="Shop or note, e.g. Tomoca",
+    search = st.text_input("Search", key="tx_search", placeholder="Search a shop or note, e.g. Tomoca",
                            label_visibility="collapsed")
     rows = ledger.expenses_in(PERIODS[choice])
     if cats:
@@ -585,25 +660,25 @@ def render_transactions(ledger: Ledger) -> None:
     if search.strip():
         q = search.strip().lower()
         rows = [r for r in rows if q in (r["merchant"] or "").lower() or q in (r["note"] or "").lower()]
-    table = [{"Date": date.fromisoformat(r["spent_on"]).strftime("%d %b"), "Shop / merchant": r["merchant"] or "",
-              "Category": r["category"], "Birr": r["amount"], "From": SOURCES.get(r["source"], r["source"]),
+    table = [{"Date": date.fromisoformat(r["spent_on"]).strftime("%d %b"), "Where": r["merchant"] or "",
+              "Category": r["category"], "Birr": r["amount"], "Added from": SOURCES.get(r["source"], r["source"]),
               "Note": r["note"] or ""}
              for r in rows]
-    st.caption(f"{len(table)} purchases · {_birr(sum(r['amount'] for r in rows))}")
+    st.caption(f"{len(table)} payments · {_birr(sum(r['amount'] for r in rows))}")
     st.dataframe(table, hide_index=True, width="stretch", height=300,
                  column_config={"Birr": st.column_config.NumberColumn(format="%,.0f")})
     if table:
-        csv = "Date,Merchant,Category,Birr,Source,Note\n" + "\n".join(
+        csv = "Date,Where,Category,Birr,Added from,Note\n" + "\n".join(
             ",".join(f'"{str(v).replace(chr(34), chr(39))}"' for v in (r["spent_on"], r["merchant"] or "",
                      r["category"], r["amount"], r["source"], r["note"] or "")) for r in rows)
-        st.download_button("Download as CSV", csv, file_name=f"expenses-{PERIODS[choice]}.csv",
+        st.download_button("Download (opens in Excel)", csv, file_name=f"expenses-{PERIODS[choice]}.csv",
                            mime="text/csv", icon=":material/download:")
     flow = ledger.get_cash_flow(PERIODS[choice])
     if flow["income_entries"]:
         st.markdown("**Money in**")
         st.dataframe(
             [{"Date": date.fromisoformat(r["received_on"]).strftime("%d %b"), "From": r["payer"] or "",
-              "Kind": r["kind"], "Birr": r["amount"]} for r in flow["income_entries"]],
+              "Type": r["kind"], "Birr": r["amount"]} for r in flow["income_entries"]],
             hide_index=True, width="stretch",
             column_config={"Birr": st.column_config.NumberColumn(format="%,.0f")})
 
@@ -611,14 +686,15 @@ def render_transactions(ledger: Ledger) -> None:
 def render_dashboard() -> None:
     ledger: Ledger = st.session_state.ledger
     budgets = ledger.check_budgets()
-    st.subheader(budgets["month"])
-    st.caption(f"Day {budgets['day_of_month']} of {budgets['days_in_month']}")
+    days_to_go = budgets["days_in_month"] - budgets["day_of_month"]
+    st.subheader(f":material/calendar_month: {budgets['month']}")
+    st.caption(f"Day {budgets['day_of_month']} of {budgets['days_in_month']} · {days_to_go} days to go")
     if ledger.get_spending("this_month")["number_of_expenses"] == 0 and not budgets["budgets"] \
             and not ledger.expenses_in("last_30_days"):
-        st.info("No spending recorded yet. Click **Load sample data** in the sidebar, or tell the assistant what "
-                "you spent.")
+        st.info("Nothing here yet. Tell the assistant what you spent, or click **Try with example money** in the "
+                "side menu to see how it works.", icon=":material/waving_hand:")
         return
-    names = ["Overview", "Spending", "Budgets", "Transactions"]
+    names = ["Overview", "Spending", "Budgets", "History"]
     loan = st.session_state.get("last_loan")
     if loan:
         names.append("Loan check")
@@ -638,12 +714,16 @@ def render_dashboard() -> None:
 
 # ---------------------------------------------------------------- page
 init_state()
-st.title("Money Assistant")
-st.caption("An AI agent that tracks your expenses and helps you stay on budget. It reads, records and advises; "
-           "it can never move money.")
+_hour = config.now().hour
+_greeting = "Good morning" if _hour < 12 else "Good afternoon" if _hour < 18 else "Good evening"
+st.markdown(f'<div class="hero"><div class="hero-hi">{_greeting} 👋</div>'
+            '<h1>Money Assistant</h1>'
+            '<p>Your friendly helper for everyday money. Tell it what you spend and receive, and it keeps track, '
+            'watches your budgets and warns you early. It can never move your money.</p></div>',
+            unsafe_allow_html=True)
 if config.DEMO_MODE:
-    st.info("**Demo:** you have your own copy of sample data, which resets when you close this tab. "
-            "Please don't enter real financial details.", icon=":material/science:")
+    st.info("You're trying the demo with **example money**. It resets when you close this page, so please don't "
+            "type real bank details.", icon=":material/science:")
 render_sidebar()
 left, right = st.columns([1, 1], gap="large")
 with left:
