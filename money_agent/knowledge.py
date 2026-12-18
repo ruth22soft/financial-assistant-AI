@@ -11,6 +11,12 @@ How a search works:
      back to keyword search (BM25), so the tool always answers.
 The agent then writes its reply from the chunks it got back, names the guide, and combines it
 with the user's own numbers from the other tools. That is the "augmented generation" part.
+
+Answers come only from the guides. Similarity alone can't tell "covered" from "not covered" (an
+income-tax question scores about as close to the budgeting guide as a real budgeting question), so
+there are two checks: a floor that drops clearly unrelated sections, and an instruction that the
+agent must confirm the passages really answer the question. When they don't, it says the topic
+isn't in its guides yet and offers what it does cover, instead of answering from general knowledge.
 """
 from __future__ import annotations
 
@@ -27,8 +33,21 @@ from . import config
 
 GUIDES_DIR = config.PROJECT_ROOT / "knowledge"
 TOP_K = 3
-# Below this similarity a chunk is too far from the question to be worth showing.
-MIN_SIMILARITY = 0.55
+# Below this similarity a chunk is too far from the question to be worth showing. Measured with
+# gemini-embedding-001: questions the guides cover score 0.61-0.83 against their best section;
+# questions they don't cover (tax, shares, bitcoin, visas...) score 0.52-0.65.
+MIN_SIMILARITY = 0.60
+# From here up a match is close; below it, it's often a nearby topic, not an answer.
+CLOSE_MATCH = 0.68
+
+NOT_FOUND = ("This question isn't covered by the guides. Don't answer it from your own knowledge, and don't "
+             "give rates, prices, laws or figures. Say kindly that it isn't in your money guides yet, then offer "
+             "what you can help with: one or two of the guide topics below that are nearest to it, or a look at "
+             "the user's own spending, income and budgets.")
+HOW_TO_USE = ("Answer only from these passages. First check they really answer the question: a passage about a "
+              "nearby topic is not an answer (a budgeting passage doesn't answer a tax question). If they answer "
+              "it, base your reply on them, name the guide you used, and add the user's own numbers from the "
+              "other tools when that helps. If they don't, treat it as not found: " + NOT_FOUND)
 
 Embedder = Callable[[list[str]], list[list[float]]]
 _VECTOR_CACHE: dict[str, list[list[float]]] = {}  # shared by every chat in this process
@@ -117,16 +136,24 @@ class KnowledgeBase:
                 ranked = None
         if ranked is None:
             ranked = self._keyword(query)
-        hits = [{"guide": c.guide, "section": c.section, "text": c.text, "source": c.source,
-                 "relevance": round(score, 2)} for c, score in ranked[:top_k]]
-        result = {"query": query, "search_method": method, "results": hits}
-        if not hits:
-            result["note"] = ("Nothing in the guide library matches. Answer from general budgeting knowledge, "
-                              "say it isn't from the guides, or ask the user to rephrase.")
+        hits = []
+        for c, score in ranked[:top_k]:
+            hit = {"guide": c.guide, "section": c.section, "text": c.text, "source": c.source,
+                   "relevance": round(score, 2)}
+            if method == "semantic":
+                hit["match"] = "close" if score >= CLOSE_MATCH else "loose: check it really answers the question"
+            hits.append(hit)
+        result = {"query": query, "search_method": method, "found": bool(hits), "results": hits}
+        if hits:
+            result["how_to_use"] = HOW_TO_USE
         else:
-            result["how_to_use"] = ("Base your advice on these passages, name the guide you used, and combine it "
-                                    "with the user's own numbers from the other tools when that helps.")
+            result["note"] = NOT_FOUND
+        result["topics_the_guides_cover"] = self.topics()
         return result
+
+    def topics(self) -> list[str]:
+        """The guide titles, in library order: what the assistant can give advice on."""
+        return list(dict.fromkeys(c.guide for c in self.chunks))
 
     def _semantic(self, query: str) -> list[tuple[Chunk, float]]:
         vectors = self._chunk_vectors()

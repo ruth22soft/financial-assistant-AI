@@ -73,8 +73,11 @@ def test_dashboard_tabs_and_budget_form(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "money.db")
     at = AppTest.from_file("../app.py", default_timeout=30).run()
     next(b for b in at.sidebar.button if b.label == "Try with example money").click().run()
-    assert [t.label for t in at.tabs] == ["Overview", "Spending", "Budgets", "History"]
-    assert [m.label for m in at.metric] == ["Money in", "Spent", "Left", "By month end"]
+    assert [t.label.split(": ", 1)[-1] for t in at.tabs] == ["Overview", "Spending", "Budgets", "History"]
+    page = "".join(m.value for m in at.markdown)
+    for label in ["Money in", "Spent", "Left", "By month end"]:  # the four money cards
+        assert f'<div class="stat-label">{label}</div>' in page
+    assert "of this month's money" in page  # money used vs. month gone
 
     form_select = next(s for s in at.selectbox if s.label == "Category")
     form_select.set_value("Education")

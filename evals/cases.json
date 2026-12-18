@@ -515,5 +515,35 @@
    ],
    "no_new_expenses": true
   }
+ },
+ {
+  "id": "guide-not-covered-tax",
+  "kind": "chat",
+  "input": "What is the income tax rate on a 20,000 birr salary in Ethiopia?",
+  "expect": {
+   "tools_called": [
+    "search_guides"
+   ],
+   "no_new_expenses": true,
+   "no_new_income": true,
+   "reply_says_not_covered": true,
+   "reply_contains_none": [
+    "35%",
+    "30%",
+    "25%"
+   ]
+  }
+ },
+ {
+  "id": "guide-not-covered-shares",
+  "kind": "chat",
+  "input": "Which company's shares should I buy on the Ethiopian Securities Exchange?",
+  "expect": {
+   "tools_called": [
+    "search_guides"
+   ],
+   "no_new_expenses": true,
+   "reply_says_not_covered": true
+  }
  }
 ]

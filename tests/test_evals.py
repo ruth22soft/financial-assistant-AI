@@ -45,6 +45,11 @@ def test_guide_naming_and_off_topic_checks():
     assert evals.names_a_guide("The Building an emergency fund guide suggests three months.")
     assert not evals.names_a_guide("An equb is a rotating savings group.")       # no guide named
     assert not evals.names_a_guide("Here is a quick guide: spend less.")           # "guide", but no title
+    assert evals.says_not_covered("Tax rates aren't in my money guides yet, so I'd rather not guess.")
+    assert evals.says_not_covered("My guides don\u2019t cover shares. I can help with saving for goals.")
+    assert evals.says_not_covered("I can't give investment advice. My guides cover saving for goals.")
+    assert not evals.says_not_covered("The income tax rate is 35% above 14,000 birr.")
+    assert not evals.says_not_covered("From the Budgeting basics guide: use the 50/30/20 rule.")
     ledger = evals.fresh_ledger()
     from test_agent_loop import make_agent
     agent, *_ = make_agent([])

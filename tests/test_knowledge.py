@@ -2,9 +2,19 @@
 import json
 from datetime import date
 
-from money_agent import db
+import pytest
+
+from money_agent import db, knowledge
 from money_agent.knowledge import Chunk, KnowledgeBase, load_chunks
 from money_agent.tools import Ledger, openai_tools, run_tool
+
+@pytest.fixture(autouse=True)
+def fresh_vector_cache():
+    """Vectors are cached per process by chunk text; each test's fake embedder must start clean."""
+    knowledge._VECTOR_CACHE.clear()
+    yield
+    knowledge._VECTOR_CACHE.clear()
+
 
 CHUNKS = [
     Chunk("Equb", "How an equb works", "Members pay the same amount each round and one member takes the pot.", "e.md"),
@@ -28,7 +38,35 @@ def test_keyword_search_finds_the_right_guide():
 
 def test_off_topic_question_finds_nothing_and_says_so():
     result = KnowledgeBase(CHUNKS).search("capital of France")
-    assert result["results"] == [] and "note" in result
+    assert result["results"] == [] and result["found"] is False
+    assert "Don't answer it from your own knowledge" in result["note"]
+    assert result["topics_the_guides_cover"] == ["Equb", "Emergency fund", "Scams"]  # so it can offer them
+
+
+def test_found_passages_come_with_a_check_they_really_answer():
+    result = KnowledgeBase(CHUNKS).search("how does an equb pot work")
+    assert result["found"] is True
+    assert "really answer the question" in result["how_to_use"]
+    assert "isn't in your money guides yet" in result["how_to_use"]  # the fallback, if they don't
+
+
+def test_semantic_matches_are_marked_close_or_loose():
+    def embed(texts):  # the question sits between the equb chunk (close) and the fund chunk (loose)
+        out = []
+        for t in texts:
+            if "Members pay" in t:
+                out.append([1.0, 0.0])
+            elif "three to six" in t:
+                out.append([0.0, 1.0])
+            elif "PIN" in t:
+                out.append([-1.0, 0.0])
+            else:
+                out.append([0.8, 0.62])
+        return out
+
+    hits = KnowledgeBase(CHUNKS, embed=embed).search("pots and funds")["results"]
+    assert [h["source"] for h in hits] == ["e.md", "f.md"]
+    assert hits[0]["match"] == "close" and hits[1]["match"].startswith("loose")
 
 
 def test_semantic_search_ranks_by_meaning():

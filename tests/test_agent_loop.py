@@ -289,3 +289,9 @@ def test_a_bank_sms_pasted_into_the_chat_is_handled_like_the_sms_box():
 def test_instructions_keep_it_to_money():
     from money_agent.agent import SYSTEM_PROMPT
     assert "only help with money" in SYSTEM_PROMPT
+
+
+def test_instructions_keep_advice_to_the_guides():
+    from money_agent.agent import SYSTEM_PROMPT
+    assert "Advice comes only from your guide library" in SYSTEM_PROMPT
+    assert "isn't in your money guides yet" in SYSTEM_PROMPT

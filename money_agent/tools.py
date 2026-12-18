@@ -626,7 +626,9 @@ TOOLS: list[dict] = [
         "description": "Search the library of money guides (budgeting, emergency funds, equb and iddir, saving for "
                        "goals and holidays, cutting everyday spending, mobile money safety and scams, borrowing, "
                        "small business money, irregular income, and what this assistant can and cannot do). Use it "
-                       "for general advice and how-to questions, then answer from the passages it returns.",
+                       "for every general advice and how-to question. Answer only from the passages it returns; if "
+                       "found is false or they don't answer the question, say it isn't in the guides yet and offer "
+                       "the topics they do cover.",
         "input_schema": _obj({"query": {"type": "string", "description": "The question or topic in plain words."}},
                              ["query"]),
     },

@@ -39,12 +39,21 @@ STATUS = {  # fill, icon, label: a status always shows an icon and a word, never
     "watch": ("#E8A10E", "!", "Getting close"),
     "over": ("#D03B3B", "✕", "Over budget"),
 }
+# A picture for each category, so lists and charts can be read at a glance.
+CATEGORY_EMOJI = {
+    "Food & Drinks": "🍽️", "Groceries": "🛒", "Transport": "🚕", "Rent & Utilities": "🏠",
+    "Airtime & Internet": "📱", "Health": "💊", "Shopping": "🛍️", "Entertainment": "🎬",
+    "Education": "🎓", "Business": "💼", "Family & Gifts": "🎁", "Other": "📦",
+}
+
+
+def with_emoji(category: str) -> str:
+    return f"{CATEGORY_EMOJI.get(category, '📦')} {category}"
 
 st.markdown("""
 <style>
   /* Colors work in the light and the dark theme: text takes the theme's own color, muted text
      and tinted backgrounds are mixed from it, so nothing here is fixed to a white page. */
-  .block-container { padding-top: 2rem; }
   .meter-row { margin: 0 0 14px; }
   .meter-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; font-size: 0.92rem; }
   .meter-head b { font-weight: 600; color: inherit; }
@@ -67,14 +76,63 @@ st.markdown("""
   .factor-track::before { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: color-mix(in srgb, currentColor 30%, transparent); }
   .factor-bar { position: absolute; top: 0; height: 12px; }
   .factor-value { text-align: right; font-variant-numeric: tabular-nums; color: color-mix(in srgb, currentColor 72%, transparent); }
-  /* Friendly look: a warm header, soft rounded cards, and a coloured summary card. */
-  .hero { padding: 6px 0 10px; }
-  .hero-hi { font-size: 1rem; font-weight: 600; color: #1F9D63; }
-  .hero h1 { font-size: 2.3rem; margin: 0; padding: 0; line-height: 1.2; }
-  .hero p { margin: 6px 0 0; max-width: 46rem; font-size: 1.02rem; color: color-mix(in srgb, currentColor 75%, transparent); }
-  [data-testid="stMetric"] { border-radius: 14px; background: color-mix(in srgb, currentColor 3%, transparent); }
-  [data-testid="stMetricValue"] { font-size: 1.7rem; font-weight: 650; }
+  /* Friendly look: a colourful welcome banner, soft rounded cards, and a coloured summary card. */
+  .block-container { padding-top: 3.4rem; }
+  .hero { position: relative; overflow: hidden; border-radius: 22px; padding: 24px 30px 22px; margin-bottom: 18px;
+          color: #fff; background: linear-gradient(115deg, #2443A8 0%, #2E58CC 40%, #1F9D63 100%);
+          box-shadow: 0 10px 30px -12px rgba(46, 88, 204, .55); }
+  .hero::before, .hero::after { content: ""; position: absolute; border-radius: 50%; background: rgba(255,255,255,.09); }
+  .hero::before { width: 260px; height: 260px; right: -60px; top: -120px; }
+  .hero::after { width: 160px; height: 160px; right: 140px; bottom: -110px; }
+  .hero-hi { font-size: .98rem; font-weight: 600; opacity: .92; }
+  .hero h1 { font-size: 2.25rem; margin: 2px 0 0; padding: 0; line-height: 1.2; color: #fff; }
+  .hero p { margin: 6px 0 14px; max-width: 44rem; font-size: 1.02rem; color: rgba(255,255,255,.9); }
+  .hero-chips { display: flex; flex-wrap: wrap; gap: 8px; position: relative; z-index: 1; }
+  .hero-chip { background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.25); border-radius: 99px;
+               padding: 4px 12px; font-size: .84rem; white-space: nowrap; }
+  .section-title { font-size: 1.3rem; font-weight: 700; margin: 4px 0 2px; }
+  .section-sub { font-size: .88rem; color: color-mix(in srgb, currentColor 65%, transparent); margin-bottom: 10px; }
+  /* The four money cards */
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 6px 0 12px; }
+  .stat { display: flex; gap: 12px; align-items: flex-start; border-radius: 16px; padding: 14px 16px;
+          background: color-mix(in srgb, currentColor 3%, transparent);
+          border: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
+  .stat-icon { flex: none; width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; font-size: 1.3rem; }
+  .stat-body { min-width: 0; }
+  .stat-label { font-size: .84rem; color: color-mix(in srgb, currentColor 68%, transparent); }
+  .stat-value { font-size: 1.55rem; font-weight: 700; line-height: 1.25; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .stat-value small { font-size: .9rem; font-weight: 600; opacity: .7; margin-left: 3px; }
+  .stat-note { font-size: .8rem; color: color-mix(in srgb, currentColor 64%, transparent); margin-top: 1px; }
+  .stat-note b { font-weight: 600; }
+  /* Money used vs. month gone */
+  .pace { border-radius: 16px; padding: 12px 16px 14px; margin: 0 0 14px;
+          border: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
+  .pace-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; font-size: .9rem; }
+  .pace-head span { color: color-mix(in srgb, currentColor 68%, transparent); }
+  .pace-track { position: relative; height: 12px; border-radius: 99px; margin: 9px 0 4px;
+                background: color-mix(in srgb, currentColor 9%, transparent); }
+  .pace-fill { height: 100%; border-radius: 99px; }
+  .pace-today { position: absolute; top: -5px; bottom: -5px; width: 3px; border-radius: 2px; background: currentColor; opacity: .55; }
+  .pace-foot { font-size: .78rem; color: color-mix(in srgb, currentColor 64%, transparent); }
+  /* Insight cards */
+  .insights { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 12px; margin: 2px 0 18px; }
+  .insight { border-radius: 16px; padding: 12px 14px; background: color-mix(in srgb, #2E58CC 7%, transparent); }
+  .insight-emoji { font-size: 1.35rem; }
+  .insight-label { font-size: .78rem; color: color-mix(in srgb, currentColor 66%, transparent); margin-top: 2px; }
+  .insight-value { font-weight: 700; font-size: 1.02rem; margin: 1px 0; }
+  .insight-note { font-size: .78rem; color: color-mix(in srgb, currentColor 66%, transparent); }
+  /* Ranked places */
+  .places { margin: 4px 0 6px; }
+  .place { display: flex; align-items: center; gap: 10px; padding: 7px 0;
+           border-bottom: 1px solid color-mix(in srgb, currentColor 8%, transparent); font-size: .92rem; }
+  .place-rank { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: .75rem;
+                font-weight: 700; color: #fff; background: #2E58CC; }
+  .place-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .place-amount { font-variant-numeric: tabular-nums; font-weight: 600; }
+  [data-testid="stChatMessage"] { border-radius: 16px; }
   [data-testid="stVerticalBlockBorderWrapper"], [data-testid="stExpander"] details { border-radius: 14px; }
+  .stTabs [data-baseweb="tab-list"] { gap: 6px; }
+  .stTabs [data-baseweb="tab"] { padding: 6px 12px; border-radius: 10px 10px 0 0; }
   [class*="st-key-headline_"] { border-radius: 14px; padding: 12px 16px 2px; border-left: 6px solid; margin-bottom: 6px; }
   .st-key-headline_good { border-left-color: #1F9D63; background: color-mix(in srgb, #1F9D63 12%, transparent); }
   .st-key-headline_careful { border-left-color: #E8A10E; background: color-mix(in srgb, #E8A10E 14%, transparent); }
@@ -328,19 +386,24 @@ def render_memory() -> None:
             st.rerun()
 
 
+AVATARS = {"assistant": "🪙", "user": "🙂"}
+
+
 def render_chat() -> None:
     ss = st.session_state
-    st.subheader(":material/chat: Chat with your assistant")
+    st.markdown('<div class="section-title">💬 Chat with your assistant</div>'
+                '<div class="section-sub">Write the way you talk. It saves, checks and explains for you.</div>',
+                unsafe_allow_html=True)
     box = st.container(height=560, border=True)
     with box:
         if not ss.chat:
-            with st.chat_message("assistant"):
+            with st.chat_message("assistant", avatar=AVATARS["assistant"]):
                 st.markdown("Hi! 👋 I'm your money assistant. Just tell me about your money in your own words:\n\n"
                             "- *Paid 200 for a taxi*\n- *Got my salary, 35,000*\n"
                             "- *How much did I spend on food this month?*\n\n"
                             "You can also paste a message from your bank, or add a receipt photo in the side menu.")
         for msg in ss.chat:
-            with st.chat_message(msg["role"]):
+            with st.chat_message(msg["role"], avatar=AVATARS.get(msg["role"])):
                 if msg.get("image"):
                     st.image(msg["image"], width=180)
                 st.write(msg["text"])
@@ -396,7 +459,7 @@ def _meter(b: dict) -> str:
            f"At this rate: about {b['projected_month_total']:,.0f} birr by the end of the month.")
     return f"""
 <div class="meter-row" title="{html.escape(tip)}">
-  <div class="meter-head"><b>{html.escape(b['category'])}</b>
+  <div class="meter-head"><b>{html.escape(with_emoji(b['category']))}</b>
     <span>{b['month_spent_in_category']:,.0f} / {b['monthly_limit']:,.0f} birr</span></div>
   <div class="meter-track" style="background:{track}"><div class="meter-fill" style="width:{pct}%;background:{fill}"></div></div>
   <div class="meter-foot"><span class="status-badge"><span class="status-dot" style="background:{fill}">{icon}</span>{label}</span>
@@ -547,6 +610,54 @@ def _bar_chart(rows: list[dict], x: str, y: str, x_title: str, tooltip: list, ho
         tooltip=tooltip).properties(height=height)
 
 
+def _stat(icon: str, tint: str, label: str, amount: float, note: str = "", tip: str = "",
+          value_color: str | None = None) -> str:
+    """One money card: a coloured icon, what it is, the amount in birr, and a short note."""
+    style = f' style="color:{value_color}"' if value_color else ""
+    return (f'<div class="stat" title="{html.escape(tip)}">'
+            f'<div class="stat-icon" style="background:color-mix(in srgb, {tint} 17%, transparent)">{icon}</div>'
+            f'<div class="stat-body"><div class="stat-label">{label}</div>'
+            f'<div class="stat-value"{style}>{amount:,.0f}<small>birr</small></div>'
+            f'<div class="stat-note">{note}</div></div></div>')
+
+
+GOOD, CAREFUL, OVER = "#1F9D63", "#E8A10E", "#D03B3B"
+
+
+def _pace(flow: dict, budgets: dict) -> str:
+    """How much of this month's money is used, next to how much of the month has gone."""
+    used = round(100 * flow["money_out"] / flow["money_in"])
+    gone = round(100 * budgets["day_of_month"] / budgets["days_in_month"])
+    if used > 100:
+        color, words = OVER, "You've spent more than came in this month."
+    elif used > gone + 5:
+        color, words = CAREFUL, "A little fast: your money is going quicker than the month."
+    else:
+        color, words = GOOD, "Good pace: your money is lasting as long as the month."
+    return (f'<div class="pace"><div class="pace-head"><b>You\'ve used {used}% of this month\'s money</b>'
+            f'<span>{gone}% of the month has gone</span></div>'
+            f'<div class="pace-track"><div class="pace-fill" style="width:{min(used, 100)}%;background:{color}"></div>'
+            f'<div class="pace-today" style="left:calc({gone}% - 1px)" title="Today"></div></div>'
+            f'<div class="pace-foot">{words} The line marks today.</div></div>')
+
+
+def _daily_chart(days: list[dict], today_label: str) -> alt.Chart:
+    """Bars for each day, today's in green, and a dashed line at the daily average."""
+    data = alt.Data(values=[dict(d, when="Today" if d["label"] == today_label else "Earlier") for d in days])
+    spent_days = [d["total"] for d in days if d["total"]]
+    average = sum(spent_days) / len(spent_days) if spent_days else 0
+    bars = alt.Chart(data).mark_bar(cornerRadiusEnd=4).encode(
+        x=alt.X("label:O", title=None, sort=None, axis=alt.Axis(labelAngle=0, labelOverlap=True)),
+        y=alt.Y("total:Q", title="Birr", axis=alt.Axis(format=",.0f", tickCount=4)),
+        color=alt.Color("when:N", scale=alt.Scale(domain=["Earlier", "Today"], range=[SERIES, GOOD]), legend=None),
+        tooltip=[alt.Tooltip("date:N", title="Day"), alt.Tooltip("total:Q", title="Spent", format=",.0f")])
+    if not average:
+        return bars.properties(height=240)
+    line = alt.Chart(alt.Data(values=[{"avg": average}])).mark_rule(color=CAREFUL, strokeDash=[5, 4], size=2).encode(
+        y="avg:Q", tooltip=[alt.Tooltip("avg:Q", title="Average on days you spent", format=",.0f")])
+    return (bars + line).properties(height=240)
+
+
 def render_overview(ledger: Ledger, budgets: dict) -> None:
     flow = ledger.get_cash_flow("this_month")
     month = ledger.get_spending("this_month")
@@ -555,19 +666,28 @@ def render_overview(ledger: Ledger, budgets: dict) -> None:
     with st.container(key=f"headline_{mood}"):  # styled by its key in the CSS at the top
         st.markdown(f"{MOODS[mood]} {text}")
 
-    a, b = st.columns(2)
-    c, d = st.columns(2)
-    a.metric("Money in", _birr(flow["money_in"]), border=True, help="Money you received this month")
     if _has_last_month_from_the_start(ledger):
         last = _spent_by_same_day_last_month(ledger)
-        b.metric("Spent", _birr(month["total"]), f"{month['total'] - last:+,.0f} vs. last month", delta_color="inverse",
-                 border=True, help=f"Spent this month so far. Last month by the same day: {_birr(last)}")
+        diff = month["total"] - last
+        spent_note = (f'<b style="color:{OVER}">▲ {diff:,.0f}</b> more than last month by now' if diff > 0 else
+                      f'<b style="color:{GOOD}">▼ {-diff:,.0f}</b> less than last month by now')
+        spent_tip = f"Last month by the same day: {_birr(last)}"
     else:
-        b.metric("Spent", _birr(month["total"]), border=True, help="Spent this month so far")
-    c.metric("Left", _birr(flow["left"]), border=True, help="Money in, minus what you spent")
-    d.metric("By month end", _birr(forecast["projected_month_total"]), f"{forecast['days_left']} days to go",
-             delta_color="off", delta_arrow="off", border=True,
-             help="What you'll have spent by the end of the month if you keep going like this")
+        spent_note, spent_tip = "this month so far", "Spent this month so far"
+    left = flow["left"]
+    cards = [
+        _stat("💰", GOOD, "Money in", flow["money_in"], "received this month", "Money you received this month"),
+        _stat("🧾", "#2E58CC", "Spent", month["total"], spent_note, spent_tip),
+        _stat("👛", GOOD if left >= 0 else OVER, "Left", left,
+              "money in, minus spending" if left >= 0 else "more spent than came in",
+              "Money in, minus what you spent", value_color=None if left >= 0 else OVER),
+        _stat("📅", "#7A5AF8", "By month end", forecast["projected_month_total"],
+              f"spent if you keep this pace · {forecast['days_left']} days to go",
+              "What you'll have spent by the end of the month if you keep going like this"),
+    ]
+    st.markdown(f'<div class="stats">{"".join(cards)}</div>', unsafe_allow_html=True)
+    if flow["money_in"]:
+        st.markdown(_pace(flow, budgets), unsafe_allow_html=True)
 
     # Insights about everyday spending: fixed bills like rent are known in advance, so they're left out.
     everyday = [e for e in ledger.expenses_in("this_month") if e["category"] not in config.FIXED_CATEGORIES]
@@ -580,29 +700,26 @@ def render_overview(ledger: Ledger, budgets: dict) -> None:
                 by_shop[e["merchant"]] = by_shop.get(e["merchant"], 0) + e["amount"]
         top_cat = max(by_cat, key=by_cat.get)
         biggest = max(everyday, key=lambda e: e["amount"])
-        cards = [("Where most of it goes", top_cat,
+        cards = [(CATEGORY_EMOJI.get(top_cat, "📦"), "Where most of it goes", top_cat,
                   f"{_birr(by_cat[top_cat])} · {round(100 * by_cat[top_cat] / total)}% of everyday spending")]
         if by_shop:
             shop = max(by_shop, key=by_shop.get)
-            cards.append(("Favourite place", shop, f"{_birr(by_shop[shop])} this month"))
-        cards.append(("Biggest single buy", _birr(biggest["amount"]),
+            cards.append(("📍", "Favourite place", shop, f"{_birr(by_shop[shop])} this month"))
+        cards.append(("🏷️", "Biggest single buy", _birr(biggest["amount"]),
                       f"{biggest['merchant'] or biggest['category']}, "
                       f"{date.fromisoformat(biggest['spent_on']).strftime('%d %b')}"))
-        cols = st.columns(len(cards))
-        for col, (label, value, note) in zip(cols, cards):
-            with col.container(border=True):
-                st.caption(label)
-                st.markdown(f"**{html.escape(value)}**")
-                st.caption(note)
+        st.markdown('<div class="insights">' + "".join(
+            f'<div class="insight"><div class="insight-emoji">{emoji}</div><div class="insight-label">{label}</div>'
+            f'<div class="insight-value">{html.escape(value)}</div><div class="insight-note">{html.escape(note)}</div></div>'
+            for emoji, label, value, note in cards) + "</div>", unsafe_allow_html=True)
 
     st.markdown("**What you spent each day**")
-    st.caption("Rent and other fixed bills are left out, so your day-to-day habits are easy to see.")
+    st.caption("Rent and other fixed bills are left out, so your day-to-day habits are easy to see. "
+               "Today is green; the dashed line is your average on days you spent.")
     days = [dict(r, label=date.fromisoformat(r["day"]).strftime("%-d"),
                  date=date.fromisoformat(r["day"]).strftime("%a %d %b"))
             for r in ledger.daily_spending("this_month", exclude=config.FIXED_CATEGORIES)]
-    st.altair_chart(_bar_chart(days, "label", "total", "Birr",
-                               [alt.Tooltip("date:N", title="Day"), alt.Tooltip("total:Q", title="Spent", format=",.0f")]),
-                    width="stretch")
+    st.altair_chart(_daily_chart(days, ledger.today.strftime("%-d")), width="stretch")
 
 
 def render_spending(ledger: Ledger) -> None:
@@ -613,7 +730,8 @@ def render_spending(ledger: Ledger) -> None:
         st.caption(f"No spending recorded for {choice.lower()}.")
         return
     st.markdown(f"**{_birr(data['total'])}** spent, over {data['number_of_expenses']} payments")
-    rows = [dict(r, share=round(100 * r["total"] / data["total"])) for r in data["by_category"]]
+    rows = [dict(r, share=round(100 * r["total"] / data["total"]), category=with_emoji(r["category"]))
+            for r in data["by_category"]]
     st.altair_chart(_bar_chart(rows, "total", "category", "Birr",
                                [alt.Tooltip("category:N", title="Category"),
                                 alt.Tooltip("total:Q", title="Spent", format=",.0f"),
@@ -622,8 +740,11 @@ def render_spending(ledger: Ledger) -> None:
                     width="stretch")
     if data["top_merchants"]:
         st.markdown("**The places you spent the most**")
-        for m in data["top_merchants"]:
-            st.markdown(f"- {html.escape(m['merchant'])}: {_birr(m['total'])}")
+        st.markdown('<div class="places">' + "".join(
+            f'<div class="place"><span class="place-rank">{i}</span>'
+            f'<span class="place-name">{html.escape(m["merchant"])}</span>'
+            f'<span class="place-amount">{_birr(m["total"])}</span></div>'
+            for i, m in enumerate(data["top_merchants"], 1)) + "</div>", unsafe_allow_html=True)
 
 
 def render_budgets(ledger: Ledger, budgets: dict) -> None:
@@ -687,17 +808,19 @@ def render_dashboard() -> None:
     ledger: Ledger = st.session_state.ledger
     budgets = ledger.check_budgets()
     days_to_go = budgets["days_in_month"] - budgets["day_of_month"]
-    st.subheader(f":material/calendar_month: {budgets['month']}")
-    st.caption(f"Day {budgets['day_of_month']} of {budgets['days_in_month']} · {days_to_go} days to go")
+    st.markdown(f'<div class="section-title">📅 {html.escape(budgets["month"])}</div>'
+                f'<div class="section-sub">Day {budgets["day_of_month"]} of {budgets["days_in_month"]} · '
+                f'{days_to_go} days to go</div>', unsafe_allow_html=True)
     if ledger.get_spending("this_month")["number_of_expenses"] == 0 and not budgets["budgets"] \
             and not ledger.expenses_in("last_30_days"):
         st.info("Nothing here yet. Tell the assistant what you spent, or click **Try with example money** in the "
                 "side menu to see how it works.", icon=":material/waving_hand:")
         return
-    names = ["Overview", "Spending", "Budgets", "History"]
+    names = [":material/space_dashboard: Overview", ":material/donut_large: Spending",
+             ":material/savings: Budgets", ":material/receipt_long: History"]
     loan = st.session_state.get("last_loan")
     if loan:
-        names.append("Loan check")
+        names.append(":material/account_balance: Loan check")
     tabs = st.tabs(names)
     with tabs[0]:
         render_overview(ledger, budgets)
@@ -719,13 +842,17 @@ _greeting = "Good morning" if _hour < 12 else "Good afternoon" if _hour < 18 els
 st.markdown(f'<div class="hero"><div class="hero-hi">{_greeting} 👋</div>'
             '<h1>Money Assistant</h1>'
             '<p>Your friendly helper for everyday money. Tell it what you spend and receive, and it keeps track, '
-            'watches your budgets and warns you early. It can never move your money.</p></div>',
+            'watches your budgets and warns you early.</p>'
+            '<div class="hero-chips"><span class="hero-chip">🔒 Account numbers hidden</span>'
+            '<span class="hero-chip">🙋 Asks before deleting</span>'
+            '<span class="hero-chip">📚 Advice from trusted guides</span>'
+            '<span class="hero-chip">🛡️ Can never move your money</span></div></div>',
             unsafe_allow_html=True)
 if config.DEMO_MODE:
     st.info("You're trying the demo with **example money**. It resets when you close this page, so please don't "
             "type real bank details.", icon=":material/science:")
 render_sidebar()
-left, right = st.columns([1, 1], gap="large")
+left, right = st.columns([10, 11], gap="large")
 with left:
     render_chat()
 with right:

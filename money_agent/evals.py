@@ -125,6 +125,8 @@ def check(expect: dict, ledger: Ledger, agent: MoneyAgent, reply: str, tools: li
             failures.append(f"reply mentions {', '.join(said)}, which it shouldn't")
     if expect.get("reply_names_guide") and not names_a_guide(reply):
         failures.append("reply doesn't say which guide the advice came from")
+    if expect.get("reply_says_not_covered") and not says_not_covered(reply):
+        failures.append("reply doesn't say the guides don't cover this (it may have answered from general knowledge)")
     if "reply_has_number" in expect:
         spec = expect["reply_has_number"]
         truth = getattr(fresh_ledger(), spec["tool"])(**spec["args"])[spec["field"]]
@@ -146,6 +148,19 @@ def names_a_guide(reply: str) -> bool:
         if sum(w in text for w in words) >= min(2, len(words)):
             return True
     return False
+
+
+_NOT_COVERED = re.compile(
+    r"(isn't|is not|aren't|are not|not)\s+(yet\s+)?(in|part of|covered|something)|"
+    r"(don't|do not|doesn't|does not)\s+(yet\s+)?(have|cover|include)|no guide|not covered|"
+    r"(can't|cannot|can not)\s+(give|recommend|advise|offer)", re.I)
+
+
+def says_not_covered(reply: str) -> bool:
+    """Did the reply say the guides don't cover this, rather than answer it anyway? It must mention the
+    guides and say "isn't in", "don't cover", "not covered", "can't give" or the like."""
+    text = reply.replace("\u2019", "'")
+    return "guide" in text.lower() and bool(_NOT_COVERED.search(text))
 
 
 def _same(got, want) -> bool:

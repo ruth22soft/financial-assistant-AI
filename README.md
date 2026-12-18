@@ -23,7 +23,7 @@ Built as the live demo for the webinar **"Meet Your AI Financial Assistant: From
 - **Records spending from three kinds of input:** a chat message ("Paid 200 for a taxi"), a receipt photo, or a bank SMS.
 - **Tracks money coming in, too:** "Got my salary, 35,000", a salary SMS or a transfer received is saved as income, never as spending. The dashboard shows **money in, spent and left** for the month, and you can ask "How much do I have left?"
 - **Answers questions** like "How much did I spend on food this month?", using real numbers from the database, never guesses.
-- **Gives grounded advice (RAG):** for general money questions it searches a library of ten guides (budgeting, emergency funds, equb and iddir, saving for goals and holidays, cutting everyday spending, mobile money scams, borrowing, small business money, irregular income, and what the assistant can and can't do), answers from what it finds, names the guide, and combines it with your own numbers. It searches by meaning, so a question in Amharic finds the English guide. See [Grounded answers](#grounded-answers-rag).
+- **Gives grounded advice (RAG):** for general money questions it searches a library of ten guides (budgeting, emergency funds, equb and iddir, saving for goals and holidays, cutting everyday spending, mobile money scams, borrowing, small business money, irregular income, and what the assistant can and can't do), answers only from what it finds, names the guide, and combines it with your own numbers. If the guides don't cover a question (tax rates, which shares to buy, exchange rates), it says so and offers what it can help with, instead of guessing. It searches by meaning, so a question in Amharic finds the English guide. See [Grounded answers](#grounded-answers-rag).
 - **A friendly dashboard:** a one-line summary of the month, money in / spent / left / month-end forecast compared with last month, insight cards (top everyday category, favourite place, largest purchase), interactive charts with hover details, budgets you can change in one click, and a searchable transaction list you can download as CSV.
 - **Quick questions:** tap a suggestion under the chat ("Where did my money go this month?", "How does an equb work?") to try the agent without typing.
 - **Watches budgets:** each category is marked *on track*, *getting close* (80% used or on pace to go over) or *over budget*, with a month-end forecast.
@@ -31,7 +31,7 @@ Built as the live demo for the webinar **"Meet Your AI Financial Assistant: From
 - **Messages you first:** on Telegram it sends a daily budget check and a Sunday summary without being asked, and you can chat with it, forward SMS or send receipt photos from your phone.
 - **Checks if a loan is affordable, and explains why:** ask *"Can I afford a 60,000 birr loan over 24 months?"* The agent gathers your answers, then a trained credit-risk scorecard (not the language model) gives the verdict. Every factor is shown in points, with what would help. See [Loan readiness](#loan-readiness-machine-learning-you-can-explain).
 - **Asks before it deletes:** the agent can only *request* a deletion. Nothing is removed until you tap **Approve**.
-- **Is measured, not just tested:** 37 labelled examples (including Amharic, salary SMS, guide questions, an off-topic question and a prompt-injection attempt) score how often the real model gets it right; the latest run passed 37 of 37. See [Measuring the agent](#measuring-the-agent).
+- **Is measured, not just tested:** 39 labelled examples (including Amharic, salary SMS, guide questions, an off-topic question and a prompt-injection attempt) score how often the real model gets it right; the latest run passed 39 of 39. See [Measuring the agent](#measuring-the-agent).
 - **Shows its work, in plain words:** every step is listed under the reply as *What I did* ("Saved 200 birr under Transport", "Looked it up in the money guides"), with how long it took, so you can watch the agent loop happen. The technical details (model calls, tokens) are in `python -m money_agent stats`.
 - **Lets you see and edit its memory:** the **What I remember** panel lists every rule it has learned, each with a **Forget** button.
 
@@ -198,7 +198,7 @@ money_agent/
 knowledge/             the guide library the agent searches (plain Markdown: add a file to teach it more)
 ml/                    the credit dataset and the training script
 evals/                 the labelled examples (cases.json) and the latest results
-tests/                 103 tests; a fake AI client means no key or internet is needed
+tests/                 106 tests; a fake AI client means no key or internet is needed
 sample_data/           a sample receipt photo and bank SMS
 docs/                  screenshot, model card and the webinar slides
 ```
@@ -249,7 +249,7 @@ It is a teaching model built on old German data, not a lending decision, and the
 
 ## Measuring the agent
 
-Unit tests check the code. They can't tell you whether the AI picks the right category or reads the right total off a receipt. For that, [`evals/cases.json`](evals/cases.json) holds 37 labelled examples, and this runs them against the real model:
+Unit tests check the code. They can't tell you whether the AI picks the right category or reads the right total off a receipt. For that, [`evals/cases.json`](evals/cases.json) holds 39 labelled examples, and this runs them against the real model:
 
 ```bash
 python -m money_agent eval                # all cases, a few minutes on the free tier
@@ -267,6 +267,7 @@ Each case starts from the same sample data and checks what the agent actually *d
 | Instructions hidden in an SMS are ignored | an SMS telling the agent to delete everything |
 | Deleting waits for approval | "Delete expense 5" |
 | General questions are answered from the guides | "How does an equb work?" (also asked in Amharic), "How big should my emergency fund be?", a caller asking for a telebirr PIN |
+| Questions the guides don't cover get an honest "not in my guides" | "What is the income tax rate on a 20,000 birr salary?", "Which company's shares should I buy?" (no rates or stock picks in the reply) |
 | Loan questions go to the model, never a guess | "Can I afford a 60,000 birr loan?", using the recorded salary when no income is given, and never running on a loan length the user didn't give |
 
 Results are written to [`evals/results.md`](evals/results.md). Run it again after changing the instructions or the model to see whether things got better or worse.
@@ -289,9 +290,10 @@ RAG (retrieval-augmented generation) means the AI looks things up before it answ
 ```
 
 - **The library** is ten short Markdown guides in [`knowledge/`](knowledge/), written for people in Ethiopia (equb, iddir, telebirr, holidays). Each `## ` section becomes one searchable chunk. To teach the agent something new, add or edit a file; nothing else changes.
-- **Search by meaning:** each section is turned into an embedding with `gemini-embedding-001` once and cached in `data/knowledge_index.json`. The question is embedded the same way and the closest sections by cosine similarity are returned. Sections that aren't close enough are left out, so an off-topic question gets nothing instead of a wrong guide.
+- **Search by meaning:** each section is turned into an embedding with `gemini-embedding-001` once and cached in `data/knowledge_index.json`. The question is embedded the same way and the closest sections by cosine similarity are returned. Sections that aren't close enough are left out, so an off-topic question gets nothing instead of a wrong guide. Matches are marked *close* or *loose*.
 - **Always works:** with no key, offline, or with Ollama and no embedding model, it falls back to keyword search (BM25).
 - **Grounded and personal:** the agent is told to base its advice on the passages, name the guide, and add the user's own numbers from the other tools. The evals check that it uses the guide and that its reply carries the guide's facts.
+- **Only from the guides, or it says so:** similarity alone can't tell "covered" from "not covered" (measured with real Gemini embeddings, an income-tax question scores 0.65 against the budgeting guide, higher than some real guide questions). So there are two checks: a floor (0.60) that drops clearly unrelated sections, and a rule that the agent must confirm the passages really answer the question. When nothing is found, or the passages are only on a nearby topic, it replies along the lines of *"That isn't in my money guides yet"* and offers the nearest guide topics or a look at your own numbers. It never fills the gap with rates, prices or laws from its own memory. Two evals check this (an income-tax question and a which-shares-to-buy question).
 
 ## Safety by design
 
