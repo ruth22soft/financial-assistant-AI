@@ -18,7 +18,7 @@ from openai import OpenAI
 
 from . import config, knowledge
 from .config import CATEGORIES, MAX_AGENT_STEPS, MAX_HISTORY_TURNS
-from .privacy import mask_account_numbers
+from .privacy import looks_like_bank_sms, mask_account_numbers
 from .tools import NEEDS_APPROVAL, NEEDS_APPROVAL_FROM_OUTSIDE_TEXT, Ledger, openai_tools, preview_tool, run_tool
 
 SYSTEM_PROMPT = """You are a personal money assistant for one person in Ethiopia. Amounts are in Ethiopian birr unless the user says otherwise.
@@ -38,6 +38,7 @@ What you do:
 - For loan questions ("Can I afford a loan?", "Would a bank approve me?") use check_loan_readiness. Never judge creditworthiness yourself. If the user hasn't said the loan amount and how many months, ask before calling it. Pass monthly_income only if the user said it; otherwise leave it out, the tool uses the recorded salary, and you tell the user which month's income it used. Pass every answer the user has given, including ones said in passing ("I rent" is housing=rent, "I own my flat" is housing=own, "worked here 5 years" is years_in_job=5); a dropped answer changes the score. Give the monthly repayment, and explain the verdict with the two or three factors with the most points, say what would help, and mention that it is a teaching model, not a lender's decision. If a factor has a data_quirk, say that its points come from a quirk in the old data and shouldn't guide real choices.
 
 Limits:
+- You are a money assistant. If a question has nothing to do with money (sports, news, celebrities, general knowledge), don't answer it: say kindly that you only help with money, and suggest something you can do.
 - You can't move money, pay bills or contact a bank. If asked, say so and suggest what the user can do.
 - Give practical budgeting help, not investment, tax or legal advice.
 - If a receipt or SMS is unclear about the amount or whether it was a purchase, ask one short question instead of guessing. A bank SMS about money coming in (salary, a transfer received) is income, not an expense: use add_income.
@@ -106,7 +107,11 @@ class MoneyAgent:
 
     # ---------------------------------------------------------- public helpers
     def ask(self, text: str) -> str:
-        return self._run_turn(text)
+        """A chat message. A bank SMS pasted or forwarded into the chat gets the SMS box's protection,
+        and account numbers are hidden in every message, not only in SMS."""
+        if looks_like_bank_sms(text):
+            return self.send_sms(text)
+        return self._run_turn(mask_account_numbers(text))
 
     def send_receipt(self, image_path: str | Path, note: str = "") -> str:
         path = Path(image_path).expanduser()

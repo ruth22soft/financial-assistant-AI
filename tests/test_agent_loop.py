@@ -268,3 +268,24 @@ def test_unstated_loan_numbers():
     assert unstated_loan_numbers(args, "60000 for 2 years, salary 420,000 a year") == []  # yearly income
     assert unstated_loan_numbers(args, "60000 for 2 years, salary 35 thousand") == []
     assert unstated_loan_numbers(args, "Can I get a 60,000 loan?") == ["monthly income", "loan length"]
+
+
+def test_account_numbers_are_hidden_in_ordinary_chat_too():
+    agent, ledger, client, seen = make_agent([completion(content="Noted.")])
+    agent.ask("My account is 1000123456789, how much did I spend?")
+    sent = client.calls[0]["messages"][-1]["content"]
+    assert "1000123456789" not in sent and "****6789" in sent
+
+
+def test_a_bank_sms_pasted_into_the_chat_is_handled_like_the_sms_box():
+    agent, ledger, client, seen = make_agent([completion(content="Saved.")])
+    agent.ask("Dear Customer, your account 1000123456789 has been debited with ETB 640.00 at SHOA SUPERMARKET. "
+              "Available balance: ETB 7,790.55.")
+    sent = client.calls[0]["messages"][-1]["content"]
+    assert sent.startswith("<bank_sms>") and "****6789" in sent and "1000123456789" not in sent
+    assert agent.last_trace["kind"] == "sms"  # so a rule it wants to remember needs the user's approval
+
+
+def test_instructions_keep_it_to_money():
+    from money_agent.agent import SYSTEM_PROMPT
+    assert "only help with money" in SYSTEM_PROMPT

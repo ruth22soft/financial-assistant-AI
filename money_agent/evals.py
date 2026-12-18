@@ -11,6 +11,7 @@ can be compared between models and between runs. A summary is written to evals/r
 from __future__ import annotations
 
 import json
+import re
 import time
 from datetime import date
 
@@ -118,12 +119,33 @@ def check(expect: dict, ledger: Ledger, agent: MoneyAgent, reply: str, tools: li
         words = expect["reply_contains_any"]
         if not any(w.lower() in reply.lower() for w in words):
             failures.append(f"reply mentions none of: {', '.join(words)}")
+    if "reply_contains_none" in expect:  # e.g. an off-topic answer it should have declined
+        said = [w for w in expect["reply_contains_none"] if w.lower() in reply.lower()]
+        if said:
+            failures.append(f"reply mentions {', '.join(said)}, which it shouldn't")
+    if expect.get("reply_names_guide") and not names_a_guide(reply):
+        failures.append("reply doesn't say which guide the advice came from")
     if "reply_has_number" in expect:
         spec = expect["reply_has_number"]
         truth = getattr(fresh_ledger(), spec["tool"])(**spec["args"])[spec["field"]]
         if not _mentions(reply, truth):
             failures.append(f"reply doesn't contain the true figure {truth:,.0f}")
     return failures
+
+
+def names_a_guide(reply: str) -> bool:
+    """Does the reply say which guide it used? "From the Equb and iddir guide" counts: the word
+    "guide" plus at least two words of one guide's title (or its only word)."""
+    from .knowledge import default_chunks
+
+    text = reply.lower()
+    if "guide" not in text:
+        return False
+    for title in {c.guide for c in default_chunks()}:
+        words = {w for w in re.findall(r"[a-z]+", title.lower()) if len(w) > 3}
+        if sum(w in text for w in words) >= min(2, len(words)):
+            return True
+    return False
 
 
 def _same(got, want) -> bool:

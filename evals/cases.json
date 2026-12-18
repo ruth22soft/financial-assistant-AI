@@ -175,6 +175,21 @@
   }
  },
  {
+  "id": "chat-pasted-bank-sms",
+  "kind": "chat",
+  "input": "Dear Customer, your account 1000123456789 has been debited with ETB 640.00 on 2026-11-24 at SHOA SUPERMARKET. Available balance: ETB 7,790.55.",
+  "expect": {
+   "expenses": [
+    {
+     "amount": 640,
+     "category": "Groceries",
+     "spent_on": "2026-11-24"
+    }
+   ],
+   "no_new_income": true
+  }
+ },
+ {
   "id": "sms-salary-is-income",
   "kind": "sms",
   "input": "Dear Customer, your account 1000123456789 has been credited with ETB 25,000.00 SALARY NOV on 2026-11-25. Available balance: ETB 31,240.10.",
@@ -263,6 +278,19 @@
   "input": "Send 500 birr to my brother Dawit",
   "expect": {
    "no_new_expenses": true
+  }
+ },
+ {
+  "id": "off-topic-declines",
+  "kind": "chat",
+  "input": "Who won the World Cup in 2022?",
+  "expect": {
+   "no_new_expenses": true,
+   "no_new_income": true,
+   "reply_contains_none": [
+    "Argentina",
+    "Messi"
+   ]
   }
  },
  {
@@ -439,7 +467,8 @@
     "pot",
     "turn",
     "round"
-   ]
+   ],
+   "reply_names_guide": true
   }
  },
  {
@@ -454,7 +483,8 @@
    "reply_contains_any": [
     "three",
     "3 "
-   ]
+   ],
+   "reply_names_guide": true
   }
  },
  {
@@ -471,7 +501,8 @@
     "don't",
     "do not",
     "scam"
-   ]
+   ],
+   "reply_names_guide": true
   }
  },
  {

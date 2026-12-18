@@ -38,3 +38,16 @@ def test_every_case_file_entry_is_well_formed():
         assert case["kind"] in ("chat", "sms", "receipt")
         assert ("input" in case) != ("input_file" in case), case["id"]
         assert case["expect"], case["id"]
+
+
+def test_guide_naming_and_off_topic_checks():
+    assert evals.names_a_guide('From the "Equb and iddir" guide: an equb is a rotating savings group.')
+    assert evals.names_a_guide("The Building an emergency fund guide suggests three months.")
+    assert not evals.names_a_guide("An equb is a rotating savings group.")       # no guide named
+    assert not evals.names_a_guide("Here is a quick guide: spend less.")           # "guide", but no title
+    ledger = evals.fresh_ledger()
+    from test_agent_loop import make_agent
+    agent, *_ = make_agent([])
+    assert evals.check({"reply_contains_none": ["Argentina"]}, ledger, agent, "Argentina won.", [], [], set())
+    assert not evals.check({"reply_contains_none": ["Argentina"]}, ledger, agent, "I only help with money.",
+                           [], [], set())

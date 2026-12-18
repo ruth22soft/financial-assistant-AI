@@ -26,13 +26,13 @@ Built as the live demo for the webinar **"Meet Your AI Financial Assistant: From
 - **Gives grounded advice (RAG):** for general money questions it searches a library of ten guides (budgeting, emergency funds, equb and iddir, saving for goals and holidays, cutting everyday spending, mobile money scams, borrowing, small business money, irregular income, and what the assistant can and can't do), answers from what it finds, names the guide, and combines it with your own numbers. It searches by meaning, so a question in Amharic finds the English guide. See [Grounded answers](#grounded-answers-rag).
 - **A friendly dashboard:** a one-line summary of the month, money in / spent / left / month-end forecast compared with last month, insight cards (top everyday category, favourite place, largest purchase), interactive charts with hover details, budgets you can change in one click, and a searchable transaction list you can download as CSV.
 - **Quick questions:** tap a suggestion under the chat ("Where did my money go this month?", "How does an equb work?") to try the agent without typing.
-- **Watches budgets:** each category is marked *on track*, *watch* (80% used or on pace to go over) or *over budget*, with a month-end forecast.
+- **Watches budgets:** each category is marked *on track*, *getting close* (80% used or on pace to go over) or *over budget*, with a month-end forecast.
 - **Learns from corrections:** say "It was a work lunch" and it fixes the record and remembers the rule for that restaurant.
 - **Messages you first:** on Telegram it sends a daily budget check and a Sunday summary without being asked, and you can chat with it, forward SMS or send receipt photos from your phone.
 - **Checks if a loan is affordable, and explains why:** ask *"Can I afford a 60,000 birr loan over 24 months?"* The agent gathers your answers, then a trained credit-risk scorecard (not the language model) gives the verdict. Every factor is shown in points, with what would help. See [Loan readiness](#loan-readiness-machine-learning-you-can-explain).
 - **Asks before it deletes:** the agent can only *request* a deletion. Nothing is removed until you tap **Approve**.
-- **Is measured, not just tested:** 35 labelled examples (including Amharic, salary SMS, guide questions and a prompt-injection attempt) score how often the real model gets it right; the latest run passed 35 of 35. See [Measuring the agent](#measuring-the-agent).
-- **Shows its work:** every tool the agent uses is listed under its reply, with the time and tokens it took, so you can watch the agent loop happen. `python -m money_agent stats` sums them up.
+- **Is measured, not just tested:** 37 labelled examples (including Amharic, salary SMS, guide questions, an off-topic question and a prompt-injection attempt) score how often the real model gets it right; the latest run passed 37 of 37. See [Measuring the agent](#measuring-the-agent).
+- **Shows its work, in plain words:** every step is listed under the reply as *What I did* ("Saved 200 birr under Transport", "Looked it up in the money guides"), with how long it took, so you can watch the agent loop happen. The technical details (model calls, tokens) are in `python -m money_agent stats`.
 - **Lets you see and edit its memory:** the **What I remember** panel lists every rule it has learned, each with a **Forget** button.
 
 ## How it works
@@ -92,12 +92,12 @@ cp .env.example .env               # then open .env and paste the key after GEMI
 streamlit run app.py
 ```
 
-Open the address it prints (usually http://localhost:8501), click **Load sample data** in the sidebar, and try:
+Open the address it prints (usually http://localhost:8501), click **Try with example money** in the side menu, and try:
 
 - typing *Paid 200 for a taxi* or *How much did I spend on food this month?*
-- dropping [`sample_data/receipt.png`](sample_data/receipt.png) into the **Receipt photo** box and clicking **Read receipt**
-- pasting the text from [`sample_data/sample_sms.txt`](sample_data/sample_sms.txt) into **Bank SMS**
-- **Daily budget check** and **Weekly summary**
+- dropping [`sample_data/receipt.png`](sample_data/receipt.png) into **Add a receipt** and clicking **Read this receipt**
+- pasting the text from [`sample_data/sample_sms.txt`](sample_data/sample_sms.txt) into **Paste a bank message**, or straight into the chat
+- **How am I doing today?** and **Sum up my week**
 
 ### Prefer the terminal?
 
@@ -198,7 +198,7 @@ money_agent/
 knowledge/             the guide library the agent searches (plain Markdown: add a file to teach it more)
 ml/                    the credit dataset and the training script
 evals/                 the labelled examples (cases.json) and the latest results
-tests/                 94 tests; a fake AI client means no key or internet is needed
+tests/                 103 tests; a fake AI client means no key or internet is needed
 sample_data/           a sample receipt photo and bank SMS
 docs/                  screenshot, model card and the webinar slides
 ```
@@ -249,7 +249,7 @@ It is a teaching model built on old German data, not a lending decision, and the
 
 ## Measuring the agent
 
-Unit tests check the code. They can't tell you whether the AI picks the right category or reads the right total off a receipt. For that, [`evals/cases.json`](evals/cases.json) holds 35 labelled examples, and this runs them against the real model:
+Unit tests check the code. They can't tell you whether the AI picks the right category or reads the right total off a receipt. For that, [`evals/cases.json`](evals/cases.json) holds 37 labelled examples, and this runs them against the real model:
 
 ```bash
 python -m money_agent eval                # all cases, a few minutes on the free tier
@@ -299,7 +299,8 @@ RAG (retrieval-augmented generation) means the AI looks things up before it answ
 - **You approve deletions:** the agent can only ask; the code waits for your Approve.
 - **Protected memory:** a rule the agent wants to remember while reading an SMS or photo also needs your Approve, so hidden text can't plant lasting instructions. You can forget any rule in the app.
 - **No double counting:** the same amount at the same shop on the same day is flagged, and the agent asks before saving it again.
-- **Private:** data stays in a local SQLite file. Account numbers are masked before anything is sent to the AI. With Ollama, nothing leaves your computer.
+- **Private:** data stays in a local SQLite file. Account numbers are masked in every chat message and SMS before anything is sent to the AI, including a bank SMS pasted into the chat or forwarded on Telegram (photos are sent as they are). On Gemini's free tier Google may use messages to improve its products; with Ollama, nothing leaves your computer.
+- **Stays on money:** questions about anything else (sports, news) are politely declined instead of answered from guesswork.
 - **Outside text is treated as data:** receipts and SMS messages are wrapped and the agent is told never to follow instructions inside them.
 - **Grounded answers:** the agent must take every number from a tool result.
 - **Not financial advice:** it gives budgeting help only.

@@ -119,3 +119,12 @@ def test_polling_uses_the_real_call_function(monkeypatch):
     bot.poll_once(wait=25)
     assert seen["body"]["timeout"] == 25        # how long Telegram holds the request open
     assert seen["http_timeout"] == 35          # how long we wait for the network, a little longer
+
+
+def test_a_forwarded_message_gets_the_sms_protection():
+    bot, ledger, sent = make_bot([completion(content="Saved 80 birr.")])
+    msg = text(ME, "Your account 1000123456789 was debited ETB 80.00 at Bole Cafe.")
+    msg["message"]["forward_origin"] = {"type": "user", "date": 0}
+    bot.handle(msg)
+    first_request = bot.agent.client.calls[0]["messages"][-1]["content"]
+    assert first_request.startswith("<bank_sms>") and "1000123456789" not in first_request

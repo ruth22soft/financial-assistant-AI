@@ -115,6 +115,9 @@ class TelegramBot:
             self._reply(self.agent.weekly_summary)
         elif cmd == "/sms" and rest.strip():
             self._reply(lambda: self.agent.send_sms(rest))
+        elif text and (msg.get("forward_origin") or msg.get("forward_date")):
+            # Forwarded from the bank's chat or anywhere else: outside text, so it gets the SMS protection.
+            self._reply(lambda: self.agent.send_sms(text))
         elif text:
             self._reply(lambda: self.agent.ask(text))
 
