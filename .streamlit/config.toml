@@ -14,3 +14,7 @@ textColor = "#E6E9F2"
 
 [browser]
 gatherUsageStats = false
+
+[client]
+# Hide the developer buttons (Deploy, Rerun...) from visitors; the ⋮ menu keeps Settings → Theme.
+toolbarMode = "minimal"

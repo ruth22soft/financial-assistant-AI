@@ -149,14 +149,14 @@ def test_delete_waits_for_approval_then_runs():
     ledger.add_expense(200, "Transport", merchant="Ride to Bole")
     agent.ask("Delete the taxi")
     assert ledger.list_expenses()["expenses"], "not deleted before approval"
-    assert agent.pending[0]["summary"] == "Delete expense #1: 200 birr, Ride to Bole, Transport, 2026-11-18"
+    assert agent.pending[0]["summary"] == "Delete this payment: 200 birr, Ride to Bole, Transport, 18 Nov 2026"
     assert json.loads(client.calls[1]["messages"][-1]["content"])["status"] == "waiting_for_user_approval"
 
     assert "done" in agent.resolve_pending(approved=True)
     assert ledger.list_expenses()["expenses"] == []
     assert seen == [("delete_expense", False), ("delete_expense", False)]
     agent.ask("Thanks")  # the model is told what happened at the start of the next turn
-    assert "Delete expense #1" in client.calls[2]["messages"][-1]["content"]
+    assert "Delete this payment: 200 birr" in client.calls[2]["messages"][-1]["content"]
 
 
 def test_moving_on_without_approving_cancels():

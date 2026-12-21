@@ -63,7 +63,7 @@ def test_deleting_income_waits_for_approval():
     led.add_income(2_000, "Money received", payer="Abebe")
     agent.ask("Delete that 2,000 income")
     assert led.get_cash_flow("this_month")["money_in"] == 2_000  # not yet
-    assert agent.pending[0]["summary"].startswith("Delete income #1: 2,000 birr Money received from Abebe")
+    assert agent.pending[0]["summary"].startswith("Delete this money in: 2,000 birr Money received from Abebe")
     agent.resolve_pending(approved=True)
     assert led.get_cash_flow("this_month")["money_in"] == 0
 

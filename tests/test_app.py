@@ -13,7 +13,8 @@ def test_app_loads_and_shows_sample_data(tmp_path, monkeypatch):
 
     at = AppTest.from_file("../app.py", default_timeout=30).run()
     assert not at.exception
-    assert any("Nothing here yet" in i.value for i in at.info)  # empty state first
+    assert any("Let's get started" in m.value for m in at.markdown)  # the getting-started card first
+    assert at.button(key="example_from_start").label.startswith("Just looking?")
 
     next(b for b in at.sidebar.button if b.label == "Try with example money").click().run()
     assert not at.exception
@@ -130,3 +131,25 @@ def test_what_i_did_is_in_plain_words(tmp_path, monkeypatch):
     assert steps.label == "What I did (1 step)"
     assert "Saved 200 birr under Transport" in steps.markdown[0].value
     assert "add_expense" not in steps.markdown[0].value and "tokens" not in at.caption[-1].value
+
+
+def test_example_money_from_the_getting_started_card(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "money.db")
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    at.button(key="example_from_start").click().run()
+    assert not at.exception
+    assert at.session_state.ledger.get_spending("this_month")["total"] > 0
+    assert not any("Let's get started" in m.value for m in at.markdown)
+
+
+def test_a_new_loan_check_opens_its_tab(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "money.db")
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    at.button(key="example_from_start").click().run()
+    loan = at.session_state.ledger.check_loan_readiness(loan_amount=20000, months=12)
+    at.session_state.last_loan = loan
+    at.session_state.open_loan_tab = True
+    at.run()
+    assert not at.exception
+    assert at.tabs[-1].label.endswith("Loan check")
+    assert at.session_state.dash_tab.endswith("Loan check")

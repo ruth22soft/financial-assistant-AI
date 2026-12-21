@@ -41,7 +41,7 @@ STATUS = {  # fill, icon, label: a status always shows an icon and a word, never
 }
 # A picture for each category, so lists and charts can be read at a glance.
 CATEGORY_EMOJI = {
-    "Food & Drinks": "🍽️", "Groceries": "🛒", "Transport": "🚕", "Rent & Utilities": "🏠",
+    "Food & Drinks": "🍲", "Groceries": "🛒", "Transport": "🚕", "Rent & Utilities": "🏠",
     "Airtime & Internet": "📱", "Health": "💊", "Shopping": "🛍️", "Entertainment": "🎬",
     "Education": "🎓", "Business": "💼", "Family & Gifts": "🎁", "Other": "📦",
 }
@@ -133,6 +133,34 @@ st.markdown("""
   [data-testid="stVerticalBlockBorderWrapper"], [data-testid="stExpander"] details { border-radius: 14px; }
   .stTabs [data-baseweb="tab-list"] { gap: 6px; }
   .stTabs [data-baseweb="tab"] { padding: 6px 12px; border-radius: 10px 10px 0 0; }
+  /* Question chips wrap onto the next line instead of running off the edge. */
+  .stButtonGroup [role="radiogroup"] { flex-wrap: wrap; row-gap: 8px; }
+  /* The upload box: the "200MB per file" line means nothing to most people. */
+  [data-testid="stFileUploaderDropzoneInstructions"] { display: none; }
+  /* Loan check: labels wrap rather than being cut off with "..." */
+  .tile-label, .factor-label { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.25; }
+  /* Getting started, shown before there is any money to show */
+  .start { border-radius: 18px; padding: 18px 20px 6px; background: color-mix(in srgb, #2E58CC 7%, transparent);
+           border: 1px solid color-mix(in srgb, #2E58CC 18%, transparent); }
+  .start h3 { margin: 0 0 4px; padding: 0; font-size: 1.2rem; }
+  .start-step { display: flex; gap: 12px; align-items: flex-start; margin: 12px 0; }
+  .start-num { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+               background: #2E58CC; color: #fff; font-weight: 700; font-size: .9rem; }
+  .start-step b { display: block; }
+  .start-step span { font-size: .88rem; color: color-mix(in srgb, currentColor 70%, transparent); }
+  .loan-hint { font-size: .85rem; margin-top: 4px; }
+  /* The chat box grows with the conversation, up to a scrolling height. */
+  div:has(> .st-key-chat_box) { height: auto !important; flex: 0 1 auto !important; min-height: 240px; max-height: 560px; }
+  .st-key-chat_box { height: auto !important; flex: 1 1 auto !important; min-height: 0; }
+  @media (max-width: 640px) {
+    .block-container { padding-left: 1rem; padding-right: 1rem; }
+    .hero { padding: 18px 18px 16px; border-radius: 18px; }
+    .hero h1 { font-size: 1.75rem; }
+    .hero p { font-size: .94rem; margin-bottom: 10px; }
+    .hero-chip { font-size: .74rem; padding: 3px 9px; }
+    div:has(> .st-key-chat_box) { max-height: 70vh; }
+    .stat-value { font-size: 1.3rem; }
+  }
   [class*="st-key-headline_"] { border-radius: 14px; padding: 12px 16px 2px; border-left: 6px solid; margin-bottom: 6px; }
   .st-key-headline_good { border-left-color: #1F9D63; background: color-mix(in srgb, #1F9D63 12%, transparent); }
   .st-key-headline_careful { border-left-color: #E8A10E; background: color-mix(in srgb, #E8A10E 14%, transparent); }
@@ -200,6 +228,7 @@ def _record_action(name: str, args: dict, output: str, is_error: bool) -> None:
     st.session_state.current_actions.append((name, args, is_error))
     if name == "check_loan_readiness" and not is_error:  # shown, with its explanation, on the dashboard
         st.session_state.last_loan = json.loads(output)
+        st.session_state.open_loan_tab = True  # so the full explanation opens next to the reply
 
 
 def run_agent(user_text: str, call, image: bytes | None = None) -> None:
@@ -287,6 +316,13 @@ def check_key(key: str) -> tuple[bool, str]:
         return False, explain(exc)
 
 
+def load_example() -> None:
+    """Fill the app with six weeks of made-up money, so people can see how it works."""
+    ss = st.session_state
+    seed(ss.ledger, reset=True)
+    ss.chat, ss.agent, ss.last_loan = [], None, None
+
+
 def render_sidebar() -> None:
     ss = st.session_state
     with st.sidebar:
@@ -320,12 +356,9 @@ def render_sidebar() -> None:
         render_memory()
 
         st.divider()
-        if st.button("Try with example money", width="stretch", icon=":material/auto_awesome:",
-                     help="Fills the app with about six weeks of made-up spending, a monthly salary and budgets. "
-                          "It replaces what's there now."):
-            seed(ss.ledger, reset=True)
-            ss.chat, ss.agent, ss.last_loan = [], None, None
-            st.rerun()
+        st.button("Try with example money", width="stretch", icon=":material/auto_awesome:", on_click=load_example,
+                  help="Fills the app with about six weeks of made-up spending, a monthly salary and budgets. "
+                       "It replaces what's there now.")
         if config.PROVIDER == "gemini":
             render_key_box()
         st.caption(":material/lock: Your account numbers are hidden before anything is sent to the AI, "
@@ -386,7 +419,7 @@ def render_memory() -> None:
             st.rerun()
 
 
-AVATARS = {"assistant": "🪙", "user": "🙂"}
+AVATARS = {"assistant": ":material/savings:", "user": ":material/person:"}
 
 
 def render_chat() -> None:
@@ -394,14 +427,15 @@ def render_chat() -> None:
     st.markdown('<div class="section-title">💬 Chat with your assistant</div>'
                 '<div class="section-sub">Write the way you talk. It saves, checks and explains for you.</div>',
                 unsafe_allow_html=True)
-    box = st.container(height=560, border=True)
+    box = st.container(height=560, border=True, key="chat_box")
     with box:
         if not ss.chat:
             with st.chat_message("assistant", avatar=AVATARS["assistant"]):
                 st.markdown("Hi! 👋 I'm your money assistant. Just tell me about your money in your own words:\n\n"
                             "- *Paid 200 for a taxi*\n- *Got my salary, 35,000*\n"
                             "- *How much did I spend on food this month?*\n\n"
-                            "You can also paste a message from your bank, or add a receipt photo in the side menu.")
+                            "You can also add a receipt photo or paste a message from your bank, from the menu "
+                            "on the left (on a phone, tap **»** at the top left to open it).")
         for msg in ss.chat:
             with st.chat_message(msg["role"], avatar=AVATARS.get(msg["role"])):
                 if msg.get("image"):
@@ -424,7 +458,7 @@ def render_chat() -> None:
                     resolve_pending(True)
                 if cancel.button("Cancel", width="stretch"):
                     resolve_pending(False)
-    for row, chips in enumerate(QUICK_QUESTIONS):  # two short rows: chips don't wrap on their own
+    for row, chips in enumerate(QUICK_QUESTIONS):  # two rows of chips; each row wraps on narrow screens
         st.pills("Try asking", list(chips), key=f"quick_pick_{row}", on_change=_queue_quick_question,
                  args=(f"quick_pick_{row}",), label_visibility="collapsed")
     if prompt := st.chat_input("Type here, e.g. Paid 200 for a taxi"):
@@ -455,6 +489,8 @@ def _meter(b: dict) -> str:
     fill, icon, label = STATUS[b["status"]]
     track = f"color-mix(in srgb, {fill} 20%, transparent)"  # a tint of the fill, on any background
     pct = min(100, b["used_pct"])
+    foot = ("Nothing spent yet" if not b["month_spent_in_category"] else
+            f"{b['used_pct']}% used · heading for {b['projected_month_total']:,.0f} birr")
     tip = (f"{b['category']}: {b['month_spent_in_category']:,.0f} of {b['monthly_limit']:,.0f} birr used. "
            f"At this rate: about {b['projected_month_total']:,.0f} birr by the end of the month.")
     return f"""
@@ -463,7 +499,7 @@ def _meter(b: dict) -> str:
     <span>{b['month_spent_in_category']:,.0f} / {b['monthly_limit']:,.0f} birr</span></div>
   <div class="meter-track" style="background:{track}"><div class="meter-fill" style="width:{pct}%;background:{fill}"></div></div>
   <div class="meter-foot"><span class="status-badge"><span class="status-dot" style="background:{fill}">{icon}</span>{label}</span>
-    <span>{b['used_pct']}% used · heading for {b['projected_month_total']:,.0f}</span></div>
+    <span>{foot}</span></div>
 </div>"""
 
 
@@ -541,7 +577,7 @@ def render_loan_check(loan: dict) -> None:
 
 
 SERIES = "#257de0"  # one blue for every spending chart: one series, so no legend is needed
-SOURCES = {"chat": "Chat", "sms": "Bank message", "receipt": "Receipt photo", "seed": "Example data"}
+SOURCES = {"chat": "💬 Chat", "sms": "✉️ Bank SMS", "receipt": "🧾 Receipt", "seed": "🧪 Example"}
 PERIODS = {"This week": "this_week", "This month": "this_month", "Last month": "last_month",
            "Last 30 days": "last_30_days"}
 
@@ -782,16 +818,23 @@ def render_transactions(ledger: Ledger) -> None:
         q = search.strip().lower()
         rows = [r for r in rows if q in (r["merchant"] or "").lower() or q in (r["note"] or "").lower()]
     table = [{"Date": date.fromisoformat(r["spent_on"]).strftime("%d %b"), "Where": r["merchant"] or "",
-              "Category": r["category"], "Birr": r["amount"], "Added from": SOURCES.get(r["source"], r["source"]),
+              "Birr": r["amount"], "Category": with_emoji(r["category"]),  # amount early: visible on a phone
+              "Added from": SOURCES.get(r["source"], r["source"]),
               "Note": r["note"] or ""}
              for r in rows]
     st.caption(f"{len(table)} payments · {_birr(sum(r['amount'] for r in rows))}")
-    st.dataframe(table, hide_index=True, width="stretch", height=300,
-                 column_config={"Birr": st.column_config.NumberColumn(format="%,.0f")})
+    st.dataframe(table, hide_index=True, width="stretch", height=360,
+                 column_config={"Date": st.column_config.TextColumn(width=58),
+                                "Where": st.column_config.TextColumn(width=130),
+                                "Category": st.column_config.TextColumn(width="medium"),
+                                "Birr": st.column_config.NumberColumn(format="%,.0f", width=62),
+                                "Added from": st.column_config.TextColumn(width=96),
+                                "Note": st.column_config.TextColumn(width="small")})
     if table:
         csv = "Date,Where,Category,Birr,Added from,Note\n" + "\n".join(
             ",".join(f'"{str(v).replace(chr(34), chr(39))}"' for v in (r["spent_on"], r["merchant"] or "",
-                     r["category"], r["amount"], r["source"], r["note"] or "")) for r in rows)
+                     r["category"], r["amount"], SOURCES.get(r["source"], r["source"]).split(" ", 1)[-1],
+                     r["note"] or "")) for r in rows)
         st.download_button("Download (opens in Excel)", csv, file_name=f"expenses-{PERIODS[choice]}.csv",
                            mime="text/csv", icon=":material/download:")
     flow = ledger.get_cash_flow(PERIODS[choice])
@@ -804,6 +847,23 @@ def render_transactions(ledger: Ledger) -> None:
             column_config={"Birr": st.column_config.NumberColumn(format="%,.0f")})
 
 
+def render_getting_started() -> None:
+    steps = [("Tell me what you spend", "Type it in the chat, the way you'd text a friend: “Paid 200 for a taxi”."),
+             ("Snap a receipt or paste a bank message",
+              "From the menu on the left. On a phone, tap » at the top left to open it."),
+             ("Set a budget", "Say “Set my food budget to 3,000” and I'll warn you before you overspend.")]
+    st.markdown('<div class="start"><h3>Let\'s get started 👋</h3>'
+                '<span>Nothing here yet. Here\'s how it works:</span>' + "".join(
+                    f'<div class="start-step"><div class="start-num">{i}</div><div><b>{t}</b><span>{d}</span></div></div>'
+                    for i, (t, d) in enumerate(steps, 1)) + "</div>", unsafe_allow_html=True)
+    st.write("")
+    st.button("Just looking? See it with example money", type="primary", icon=":material/auto_awesome:",
+              on_click=load_example, width="stretch", key="example_from_start")
+
+
+LOAN_TAB = ":material/account_balance: Loan check"
+
+
 def render_dashboard() -> None:
     ledger: Ledger = st.session_state.ledger
     budgets = ledger.check_budgets()
@@ -813,15 +873,16 @@ def render_dashboard() -> None:
                 f'{days_to_go} days to go</div>', unsafe_allow_html=True)
     if ledger.get_spending("this_month")["number_of_expenses"] == 0 and not budgets["budgets"] \
             and not ledger.expenses_in("last_30_days"):
-        st.info("Nothing here yet. Tell the assistant what you spent, or click **Try with example money** in the "
-                "side menu to see how it works.", icon=":material/waving_hand:")
+        render_getting_started()
         return
     names = [":material/space_dashboard: Overview", ":material/donut_large: Spending",
              ":material/savings: Budgets", ":material/receipt_long: History"]
     loan = st.session_state.get("last_loan")
     if loan:
-        names.append(":material/account_balance: Loan check")
-    tabs = st.tabs(names)
+        names.append(LOAN_TAB)
+    if st.session_state.pop("open_loan_tab", False) and loan:
+        st.session_state.dash_tab = LOAN_TAB  # a new loan check: show it straight away
+    tabs = st.tabs(names, key="dash_tab", on_change="rerun")
     with tabs[0]:
         render_overview(ledger, budgets)
     with tabs[1]:
