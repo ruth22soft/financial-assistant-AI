@@ -25,6 +25,7 @@ Built as the live demo for the webinar **"Meet Your AI Financial Assistant: From
 - **Answers questions** like "How much did I spend on food this month?", using real numbers from the database, never guesses.
 - **Gives grounded advice (RAG):** for general money questions it searches a library of ten guides (budgeting, emergency funds, equb and iddir, saving for goals and holidays, cutting everyday spending, mobile money scams, borrowing, small business money, irregular income, and what the assistant can and can't do), answers only from what it finds, names the guide, and combines it with your own numbers. If the guides don't cover a question (tax rates, which shares to buy, exchange rates), it says so and offers what it can help with, instead of guessing. It searches by meaning, so a question in Amharic finds the English guide. See [Grounded answers](#grounded-answers-rag).
 - **A friendly dashboard:** a one-line summary of the month, money in / spent / left / month-end forecast compared with last month, insight cards (top everyday category, favourite place, largest purchase), interactive charts with hover details, budgets you can change in one click, and a searchable transaction list you can download as CSV.
+- **English or Amharic:** one switch at the top of the page (**English | አማርኛ**) changes every button, card, chart and table, and the evening check-in and Sunday summary too, also on Telegram. Your data keeps the same categories underneath, so switching loses nothing. All the Amharic text is in one file, [`money_agent/ui_text.py`](money_agent/ui_text.py), so it is easy to improve.
 - **Quick questions:** tap a suggestion under the chat ("Where did my money go this month?", "How does an equb work?") to try the agent without typing.
 - **Watches budgets:** each category is marked *on track*, *getting close* (80% used or on pace to go over) or *over budget*, with a month-end forecast.
 - **Learns from corrections:** say "It was a work lunch" and it fixes the record and remembers the rule for that restaurant.
@@ -133,7 +134,7 @@ streamlit run app.py
 
 3. Put that number in `.env` as `TELEGRAM_CHAT_ID=` and start the bot again. It now answers only you.
 
-While it runs, the bot sends the daily check at 20:00 and the weekly summary on Sundays at 18:00 (Addis Ababa time; change with `MONEY_AGENT_DAILY_AT`, `MONEY_AGENT_WEEKLY_AT` and `MONEY_AGENT_TIMEZONE`). You can chat with it, send a receipt photo, forward a bank SMS with `/sms`, and approve deletions with a button. Send `/amharic` to get the daily check and the Sunday summary in Amharic (`/english` switches back); the web app has the same switch under *Quick check-ins*. Chat replies already follow the language you write in.
+While it runs, the bot sends the daily check at 20:00 and the weekly summary on Sundays at 18:00 (Addis Ababa time; change with `MONEY_AGENT_DAILY_AT`, `MONEY_AGENT_WEEKLY_AT` and `MONEY_AGENT_TIMEZONE`). You can chat with it, send a receipt photo, forward a bank SMS with `/sms`, and approve deletions with a button. Send `/amharic` to get the daily check and the Sunday summary in Amharic (`/english` switches back); the web app's **English | አማርኛ** switch (top right) is the same setting, so changing either changes both. Chat replies already follow the language you write in.
 
 **Keep it running, so the messages come whether you're using it or not (Linux):**
 
@@ -235,6 +236,7 @@ money_agent/
   credit_scorecard.json  the trained points table (written by ml/train_credit_model.py)
   telegram_bot.py      Telegram: chat from your phone, proactive messages, Approve buttons, /off and /on
   branding.py          white label: a partner's name, colours and guides
+  ui_text.py           the web page's words in Amharic
   evals.py             scores the real AI model on labelled examples
   __main__.py          command line
 brands/                white-label brands (a sample: Brightway Bank, a made-up bank)
@@ -242,7 +244,7 @@ scripts/               install-bot-service.sh: keep the Telegram bot running in 
 knowledge/             the guide library the agent searches (plain Markdown: add a file to teach it more)
 ml/                    the credit dataset and the training script
 evals/                 the labelled examples (cases.json) and the latest results
-tests/                 117 tests; a fake AI client means no key or internet is needed
+tests/                 125 tests; a fake AI client means no key or internet is needed
 sample_data/           a sample receipt photo and bank SMS
 docs/                  screenshot, model card and the webinar slides
 ```

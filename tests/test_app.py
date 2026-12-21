@@ -94,7 +94,7 @@ def test_quick_question_chip_asks_the_agent(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "api_key", lambda: "test-key")
     monkeypatch.setattr(agent_module, "make_client", lambda key=None: _FakeClient(key))
     at = AppTest.from_file("../app.py", default_timeout=30).run()
-    chips = at.button_group[1]
+    chips = at.button_group(key="quick_pick_English_1")
     chips.set_value(["How does equb work?"] if chips.proto.click_mode else "How does equb work?").run()
     assert not at.exception
     assert at.session_state.chat[0]["text"] == "How does an equb work?"
@@ -155,11 +155,73 @@ def test_a_new_loan_check_opens_its_tab(tmp_path, monkeypatch):
     assert at.session_state.dash_tab.endswith("Loan check")
 
 
-def test_check_in_language_switch(tmp_path, monkeypatch):
+def test_one_language_switch_changes_the_page_and_the_check_ins(tmp_path, monkeypatch):
     from money_agent.agent import LANGUAGE_KEY
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "money.db")
     at = AppTest.from_file("../app.py", default_timeout=30).run()
-    switch = next(b for b in at.button_group if b.label == "Check-ins written in")
-    switch.set_value("አማርኛ").run()
+    at.button_group(key="ui_language").set_value("አማርኛ").run()
+    assert not at.exception
+    assert at.session_state.ledger.memories()[LANGUAGE_KEY] == "Amharic"  # check-ins and Telegram follow it
+    assert any("እንጀምር" in m.value for m in at.markdown)
+    assert at.chat_input[0].placeholder.startswith("እዚህ ይጻፉ")
+
+    at.button_group(key="ui_language").set_value("English").run()
+    assert at.session_state.ledger.memories()[LANGUAGE_KEY] == "English"
+    at.button(key="example_from_start").click().run()
+    at.selectbox(key="tx_period_English").set_value("Last month").run()
+
+    # Streamlit's test runner can't rerun a page whose dropdowns show translated names, so the Amharic
+    # dashboard is checked last. (Switching back and forth was checked in a browser.)
+    at.button_group(key="ui_language").set_value("አማርኛ").run()
+    assert not at.exception
+    assert [t.label.split(": ", 1)[-1] for t in at.tabs] == ["አጠቃላይ", "ወጪ", "በጀቶች", "ታሪክ"]
+    page = "".join(m.value for m in at.markdown)
+    assert '<div class="stat-label">ገቢ</div>' in page and "ከዚህ ወር ገንዘብ" in page
+    assert any(b.label == "በምሳሌ ገንዘብ ይሞክሩ" for b in at.sidebar.button)
+    category = next(s for s in at.selectbox if s.label == "ዘርፍ")
+    assert "🍲 ምግብና መጠጥ" in category.options  # shown in Amharic; saved data keeps the English name
+    assert at.session_state["tx_period_Amharic"] == "Last month"  # the chosen period came along
+
+
+def test_language_set_elsewhere_is_followed_and_kept(tmp_path, monkeypatch):
+    # /amharic on Telegram saves the same preference; loading example money must not wipe it.
+    from money_agent.agent import LANGUAGE_KEY
+    from money_agent.db import connect
+    from money_agent.tools import Ledger
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "money.db")
+    Ledger(connect(tmp_path / "money.db")).remember(LANGUAGE_KEY, "Amharic")
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    assert at.button_group(key="ui_language").value == "አማርኛ"
+    assert any("እንጀምር" in m.value for m in at.markdown)
+    at.button(key="example_from_start").click().run()
     assert not at.exception
     assert at.session_state.ledger.memories()[LANGUAGE_KEY] == "Amharic"
+    assert at.tabs[0].label.endswith("አጠቃላይ")
+
+
+def test_amharic_chips_ask_in_amharic(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "money.db")
+    monkeypatch.setattr(config, "api_key", lambda: "test-key")
+    monkeypatch.setattr(agent_module, "make_client", lambda key=None: _FakeClient(key))
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    at.button_group(key="ui_language").set_value("አማርኛ").run()
+    chips = at.button_group(key="quick_pick_Amharic_1")
+    chips.set_value(["ዕቁብ እንዴት ይሠራል?"] if chips.proto.click_mode else "ዕቁብ እንዴት ይሠራል?").run()
+    assert not at.exception
+    assert at.session_state.chat[0]["text"] == "ዕቁብ እንዴት ይሠራል?"
+
+
+def test_loan_check_in_amharic(tmp_path, monkeypatch):
+    from money_agent.agent import LANGUAGE_KEY
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "money.db")
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    at.button(key="example_from_start").click().run()
+    at.session_state.ledger.remember(LANGUAGE_KEY, "Amharic")
+    at.session_state.last_loan = at.session_state.ledger.check_loan_readiness(loan_amount=60000, months=12)
+    at.session_state.open_loan_tab = True
+    at.run()
+    assert not at.exception
+    assert at.tabs[-1].label.endswith("የብድር ፍተሻ")
+    page = "".join(m.value for m in at.markdown)
+    assert "የመመለስ ዕድል" in page and "**አቅሜ ይችላል?** 60,000 ብር" in page
+    assert "How long the loan is" not in page and "የብድሩ ርዝመት" in page  # the scorecard questions too

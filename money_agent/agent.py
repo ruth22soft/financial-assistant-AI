@@ -71,7 +71,7 @@ DAILY_CHECK_PROMPT = (
     "If a category is at 80% or more of its limit or on pace to go over, write a short heads-up for each: "
     "the numbers, days left, and one practical suggestion. If everything is fine, reply with one short line saying so."
 )
-# The language for check-ins and summaries, set with /amharic or /english, the app's switch, or by asking.
+# The language for check-ins, summaries and receipt/SMS replies, set with /amharic or /english, the app's switch, or by asking.
 LANGUAGE_KEY = "preference:language"
 LANGUAGE_NOTES = {
     "Amharic": " Write the whole message in Amharic (አማርኛ). Keep numbers as digits with thousands separators, "
@@ -149,7 +149,8 @@ class MoneyAgent:
         b64 = base64.b64encode(data).decode("ascii")
         content = [
             {"type": "text", "text": "Here is a photo of a receipt. Read the shop, date and total, and record it "
-                                     "with source 'receipt'." + (f" My note: {note}" if note else "")},
+                                     "with source 'receipt'." + (f" My note: {note}" if note else "")
+                                     + language_note(self.ledger)},
             {"type": "image_url", "image_url": {"url": f"data:{media_type};base64,{b64}"}},
         ]
         return self._run_turn(content, kind="receipt")
@@ -159,7 +160,7 @@ class MoneyAgent:
         return self._run_turn(
             f"<bank_sms>\n{masked}\n</bank_sms>\n"
             "This is a bank SMS I received. If it is a purchase or debit, record it with add_expense; if money came "
-            "in, record it with add_income. Use source 'sms' either way.",
+            "in, record it with add_income. Use source 'sms' either way." + language_note(self.ledger),
             kind="sms",
         )
 
