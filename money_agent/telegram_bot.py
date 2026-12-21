@@ -12,20 +12,24 @@ from __future__ import annotations
 import json
 import time
 import urllib.request
+from pathlib import Path
 from datetime import datetime
 from typing import Any, Callable
 
 import openai
 
-from . import config
+from . import branding, config
 from .agent import LANGUAGE_KEY, MoneyAgent
+
+REMINDERS_KEY = "preference:reminders"  # "off" stops the scheduled messages; anything else means on
 from .errors import friendly_error
 
 API = "https://api.telegram.org"
 HELP = ("Send me what you spent (\"Paid 200 for a taxi\"), money you received (\"Got my salary, 35,000\"), "
         "a photo of a receipt, or a bank SMS starting with /sms. Ask anything about your money, or for advice "
         "(\"How does an equb work?\", \"How do I build an emergency fund?\").\n\n/check  daily budget check\n/weekly  weekly summary"
-        "\n/amharic  check-ins and summaries in Amharic (/english to switch back)")
+        "\n/amharic  check-ins and summaries in Amharic (/english to switch back)"
+        "\n/off  stop the evening check and Sunday summary (/on to start them again)")
 APPROVE, CANCEL = "approve", "cancel"
 MAX_MESSAGE = 4096  # Telegram's limit for one message
 
@@ -62,14 +66,36 @@ class TelegramBot:
     """Turns Telegram updates into agent calls. `api` and `fetch_file` can be swapped out in tests."""
 
     def __init__(self, agent: MoneyAgent, chat_id: str, api: Callable = call,
-                 fetch_file: Callable[[str], bytes] = download, now: Callable[[], datetime] = config.now):
+                 fetch_file: Callable[[str], bytes] = download, now: Callable[[], datetime] = config.now,
+                 state_path: Path | None = None):
         self.agent = agent
         self.chat_id = str(chat_id)
         self.api = api
         self.fetch_file = fetch_file
         self.now = now
         self.offset: int | None = None
-        self.last_sent: dict[str, str] = {}  # job name -> date it last ran, so each runs once a day
+        # job name -> the date it last ran, so each runs once a day. Kept on disk when state_path is set,
+        # so a restart (or the laptop waking up) neither repeats today's message nor forgets to send it.
+        self.state_path = state_path
+        self.last_sent: dict[str, str] = self._load_state()
+
+    def _load_state(self) -> dict[str, str]:
+        try:
+            return json.loads(self.state_path.read_text()) if self.state_path else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _mark_sent(self, name: str) -> None:
+        self.last_sent[name] = self.now().date().isoformat()
+        if self.state_path:
+            try:
+                self.state_path.parent.mkdir(parents=True, exist_ok=True)
+                self.state_path.write_text(json.dumps(self.last_sent))
+            except OSError:
+                pass  # can't save: at worst a restart repeats today's message
+
+    def reminders_on(self) -> bool:
+        return self.agent.ledger.memories().get(REMINDERS_KEY, "on") != "off"
 
     def say(self, text: str, chat_id: str | int | None = None, buttons: bool = False) -> None:
         if len(text) > MAX_MESSAGE:  # Telegram refuses longer messages
@@ -109,7 +135,9 @@ class TelegramBot:
             data = self.fetch_file(file_id)
             self._reply(lambda: self.agent.send_receipt_bytes(data, media_type, text))
         elif cmd in ("/start", "/help"):
-            self.say(HELP)
+            brand = branding.current()
+            hello = f"Hi! I'm {brand.assistant_name}, from {brand.partner}. " if brand.white_label else ""
+            self.say(hello + HELP)
         elif cmd == "/check":
             self._reply(self.agent.daily_check)
         elif cmd == "/weekly":
@@ -118,6 +146,15 @@ class TelegramBot:
             self.agent.ledger.remember(LANGUAGE_KEY, "Amharic" if cmd == "/amharic" else "English")
             self.say("እሺ! የምሽቱ የበጀት ፍተሻ እና የእሁድ ማጠቃለያ ከአሁን ጀምሮ በአማርኛ ይመጣሉ። (/english ወደ እንግሊዝኛ ይመልሳል)"
                      if cmd == "/amharic" else "Done! Your evening check and Sunday summary will come in English.")
+        elif cmd in ("/off", "/on"):
+            self.agent.ledger.remember(REMINDERS_KEY, cmd[1:])
+            if cmd == "/on":
+                for name, _ in self._due_jobs():  # don't fire tonight's the moment they're switched back on
+                    self._mark_sent(name)
+            self.say(f"Okay, no more evening checks or Sunday summaries. Send /on to start them again. "
+                     f"You can still ask any time with /check or /weekly." if cmd == "/off" else
+                     f"Okay, they're on: the budget check every evening at {config.DAILY_CHECK_AT} and the "
+                     f"summary on Sundays at {config.WEEKLY_SUMMARY_AT}. Send /off to stop them.")
         elif cmd == "/sms" and rest.strip():
             self._reply(lambda: self.agent.send_sms(rest))
         elif text and (msg.get("forward_origin") or msg.get("forward_date")):
@@ -166,17 +203,19 @@ class TelegramBot:
                 if now.strftime("%H:%M") >= at and self.last_sent.get(name) != today]
 
     def run_schedule(self) -> None:
-        """Start the loop without being asked: the daily check, and the weekly summary on Sundays."""
+        """Start the loop without being asked: the daily check, and the weekly summary on Sundays.
+        Sent whether or not you've used the bot that day, until you switch them off with /off."""
+        if not self.reminders_on():
+            return
         for name, job in self._due_jobs():
-            self.last_sent[name] = self.now().date().isoformat()
+            self._mark_sent(name)
             self._reply(job)
 
     def run_forever(self) -> None:
         print(f"Telegram bot running. Daily check at {config.DAILY_CHECK_AT}, weekly summary Sundays at "
               f"{config.WEEKLY_SUMMARY_AT} ({config.TIMEZONE}). Press Ctrl+C to stop.")
-        # Started after 20:00? Skip today's check rather than sending it the moment the bot starts.
-        for name, _ in self._due_jobs():
-            self.last_sent[name] = self.now().date().isoformat()
+        # If the laptop was off or asleep at 20:00, today's check goes out as soon as the bot is back:
+        # the date each message was last sent is kept on disk, so nothing is sent twice.
         while True:
             try:
                 self.run_schedule()

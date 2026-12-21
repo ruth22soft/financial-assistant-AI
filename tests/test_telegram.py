@@ -142,3 +142,31 @@ def test_amharic_command_makes_the_evening_check_amharic(monkeypatch):
     assert "Write the whole message in Amharic" in bot.agent.client.calls[0]["messages"][-1]["content"]
     bot.handle(text(ME, "/english"))
     assert ledger.memories()[LANGUAGE_KEY] == "English"
+
+
+def test_off_stops_the_evening_check_until_on(monkeypatch):
+    monkeypatch.setattr(config, "DAILY_CHECK_AT", "20:00")
+    bot, _, sent = make_bot([completion(content="All on track.")], now=datetime(2026, 11, 18, 20, 5))
+    bot.handle(text(ME, "/off"))
+    bot.run_schedule()
+    assert bot.agent.client.calls == []                     # nothing sent while off
+    assert "/on" in messages(sent)[-1]["text"]
+    bot.handle(text(ME, "/on"))
+    bot.run_schedule()
+    assert bot.agent.client.calls == []                     # switching on at 20:05 doesn't fire tonight's at once
+    bot.now = lambda: datetime(2026, 11, 19, 20, 1)
+    bot.run_schedule()
+    assert messages(sent)[-1]["text"] == "All on track."     # the next evening it's back
+
+
+def test_a_restart_neither_repeats_nor_forgets_the_evening_check(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "DAILY_CHECK_AT", "20:00")
+    state = tmp_path / "telegram_state.json"
+    late = datetime(2026, 11, 18, 21, 30)  # the laptop was off at 20:00 and woke up at 21:30
+    bot, ledger, sent = make_bot([completion(content="Late, but here's tonight's check.")], now=late)
+    bot.state_path, bot.last_sent = state, {}
+    bot.run_schedule()
+    assert messages(sent)[-1]["text"] == "Late, but here's tonight's check."
+    again = TelegramBot(bot.agent, str(ME), api=bot.api, now=lambda: late, state_path=state)  # a restart
+    again.run_schedule()
+    assert len(bot.agent.client.calls) == 1                 # not sent a second time

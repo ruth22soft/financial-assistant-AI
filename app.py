@@ -32,7 +32,10 @@ from money_agent.errors import friendly_error, missing_key_message  # noqa: E402
 from money_agent.seed import seed  # noqa: E402
 from money_agent.tools import Ledger  # noqa: E402
 
-st.set_page_config(page_title="Money Assistant", page_icon=":material/account_balance_wallet:", layout="wide")
+from money_agent import branding  # noqa: E402
+
+BRAND = branding.current()  # white label: MONEY_AGENT_BRAND=brightway shows a partner's brand
+st.set_page_config(page_title=BRAND.app_title, page_icon=":material/account_balance_wallet:", layout="wide")
 
 STATUS = {  # fill, icon, label: a status always shows an icon and a word, never color alone
     "ok": ("#2E58CC", "✓", "On track"),
@@ -445,7 +448,8 @@ def render_chat() -> None:
     with box:
         if not ss.chat:
             with st.chat_message("assistant", avatar=AVATARS["assistant"]):
-                st.markdown("Hi! 👋 I'm your money assistant. Just tell me about your money in your own words:\n\n"
+                st.markdown(f"Hi! 👋 I'm {BRAND.assistant_name if BRAND.white_label else 'your money assistant'}. "
+                            "Just tell me about your money in your own words:\n\n"
                             "- *Paid 200 for a taxi*\n- *Got my salary, 35,000*\n"
                             "- *How much did I spend on food this month?*\n\n"
                             "You can also add a receipt photo or paste a message from your bank, from the menu "
@@ -914,15 +918,21 @@ def render_dashboard() -> None:
 init_state()
 _hour = config.now().hour
 _greeting = "Good morning" if _hour < 12 else "Good afternoon" if _hour < 18 else "Good evening"
+if BRAND.white_label:  # the partner's colours on the banner and the main buttons
+    st.markdown(f"<style>.hero {{ background: linear-gradient(115deg, {', '.join(BRAND.gradient)}); }} "
+                f'.stButton button[kind="primary"], .stFormSubmitButton button {{ background: {BRAND.accent}; '
+                f"border-color: {BRAND.accent}; }} .start-num, .place-rank {{ background: {BRAND.accent}; }}</style>",
+                unsafe_allow_html=True)
 st.markdown(f'<div class="hero"><div class="hero-hi">{_greeting} 👋</div>'
-            '<h1>Money Assistant</h1>'
-            '<p>Your friendly helper for everyday money. Tell it what you spend and receive, and it keeps track, '
-            'watches your budgets and warns you early.</p>'
+            f'<h1>{BRAND.logo} {html.escape(BRAND.app_title)}</h1>'
+            f'<p>{html.escape(BRAND.tagline)}</p>'
             '<div class="hero-chips"><span class="hero-chip">🔒 Account numbers hidden</span>'
             '<span class="hero-chip">🙋 Asks before deleting</span>'
             '<span class="hero-chip">📚 Advice from trusted guides</span>'
             '<span class="hero-chip">🛡️ Can never move your money</span></div></div>',
             unsafe_allow_html=True)
+if BRAND.white_label:
+    st.caption(f"Offered by {BRAND.partner} · powered by Money Assistant")
 if config.DEMO_MODE:
     st.info("You're trying the demo with **example money**. It resets when you close this page, so please don't "
             "type real bank details.", icon=":material/science:")

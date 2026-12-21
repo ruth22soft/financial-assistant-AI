@@ -1,0 +1,9 @@
+# A sample white-label brand. Brightway Bank is made up: it shows how a real bank or MFI would
+# re-brand the assistant. Run with:  MONEY_AGENT_BRAND=brightway streamlit run app.py
+partner = "Brightway Bank"
+app_title = "Brightway Money Coach"
+assistant_name = "Bright"
+tagline = "Your Brightway coach for everyday money: track what you spend, stay inside your budget and save for what matters."
+logo = "🌅"
+gradient = ["#6A1B4D", "#B0306A", "#F08A24"]
+accent = "#B0306A"

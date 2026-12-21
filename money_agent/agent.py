@@ -17,12 +17,12 @@ from typing import Any, Callable
 
 from openai import OpenAI
 
-from . import config, knowledge
+from . import branding, config, knowledge
 from .config import CATEGORIES, MAX_AGENT_STEPS, MAX_HISTORY_TURNS
 from .privacy import looks_like_bank_sms, mask_account_numbers
 from .tools import NEEDS_APPROVAL, NEEDS_APPROVAL_FROM_OUTSIDE_TEXT, Ledger, openai_tools, preview_tool, run_tool
 
-SYSTEM_PROMPT = """You are a personal money assistant for one person in Ethiopia. Amounts are in Ethiopian birr unless the user says otherwise.
+SYSTEM_PROMPT = """{intro} Amounts are in Ethiopian birr unless the user says otherwise.
 
 What you do:
 - Record expenses the user mentions, sends as a receipt photo, or forwards as a bank SMS. Call add_expense once per purchase, and pick the closest category from: {categories}. If you remember a rule for that merchant, follow it.
@@ -58,6 +58,7 @@ def build_system_prompt(ledger: Ledger) -> str:
     memory = ledger.memories()
     memory_text = "\n".join(f"- {k}: {v}" for k, v in memory.items()) or "- nothing yet"
     return SYSTEM_PROMPT.format(
+        intro=branding.prompt_intro(branding.current()),
         categories=", ".join(CATEGORIES),
         today=ledger.today.strftime("%A, %d %B %Y"),
         memory=memory_text,

@@ -196,7 +196,8 @@ def main(argv: list[str] | None = None) -> int:
         from .telegram_bot import TelegramBot
         if not config.TELEGRAM_CHAT_ID:
             print("No TELEGRAM_CHAT_ID yet: send your bot any message and it will reply with your chat id.")
-        TelegramBot(agent, config.TELEGRAM_CHAT_ID).run_forever()
+        TelegramBot(agent, config.TELEGRAM_CHAT_ID,
+                    state_path=config.DB_PATH.parent / "telegram_state.json").run_forever()
     elif args.command in ("daily-check", "weekly-summary"):
         reply = _call(agent.daily_check if args.command == "daily-check" else agent.weekly_summary)
         print(reply)

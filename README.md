@@ -89,8 +89,10 @@ cp .env.example .env               # then open .env and paste the key after GEMI
 **Run the web app:**
 
 ```bash
-streamlit run app.py
+streamlit run app.py --server.address localhost
 ```
+
+`--server.address localhost` keeps it to your own computer. Without it, Streamlit also listens on your network, so anyone on the same Wi-Fi could open your money page.
 
 Open the address it prints (usually http://localhost:8501), click **Try with example money** in the side menu, and try:
 
@@ -133,6 +135,15 @@ streamlit run app.py
 
 While it runs, the bot sends the daily check at 20:00 and the weekly summary on Sundays at 18:00 (Addis Ababa time; change with `MONEY_AGENT_DAILY_AT`, `MONEY_AGENT_WEEKLY_AT` and `MONEY_AGENT_TIMEZONE`). You can chat with it, send a receipt photo, forward a bank SMS with `/sms`, and approve deletions with a button. Send `/amharic` to get the daily check and the Sunday summary in Amharic (`/english` switches back); the web app has the same switch under *Quick check-ins*. Chat replies already follow the language you write in.
 
+**Keep it running, so the messages come whether you're using it or not (Linux):**
+
+```bash
+scripts/install-bot-service.sh          # runs in the background, restarts itself, starts with the computer
+scripts/install-bot-service.sh remove   # undo
+```
+
+Send `/off` to stop the evening check and the Sunday summary, and `/on` to start them again (you can still ask any time with `/check` and `/weekly`). The bot remembers when it last sent each message (`data/telegram_state.json`), so a restart never sends one twice, and if the laptop was off or asleep at 20:00, that evening's check arrives as soon as it's back. It still needs the computer on and online; for messages while the laptop is off, run the same command on a small always-on server.
+
 Would rather not keep the bot running? Send just the checks from `cron` (Linux/macOS) or Task Scheduler (Windows):
 
 ```
@@ -159,6 +170,36 @@ Would rather not keep the bot running? Send just the checks from `cron` (Linux/m
 
 - **With it:** visitors can try the app straight away, up to 30 AI requests per session on your key, then they're asked for their own. Use a free-tier key with billing turned off, so the worst case is hitting the free daily limit.
 - **Without it:** every visitor pastes their own key before chatting, and your key is never used.
+
+## White label: the same assistant under a partner's brand
+
+*White label* means one company builds the product and a partner (a bank, a microfinance institution, a fintech) offers it to its own customers under its own name. Here a brand is a folder in [`brands/`](brands/):
+
+```
+brands/brightway/brand.toml                 name, assistant name, logo, tagline, colours
+brands/brightway/guides/brightway-bank.md   the partner's own guide: its accounts, loans, fees, contacts
+```
+
+```bash
+MONEY_AGENT_BRAND=brightway streamlit run app.py --server.address localhost
+```
+
+The page shows the partner's name, logo, colours and tagline, the assistant introduces itself as "Bright from Brightway Bank", and the partner's guide joins the shared library, so "Can I get a salary advance from Brightway?" is answered from what the bank wrote ("From the Brightway Bank guide: up to 30% of one month's salary, a one-time fee of 2%..."). The records, tools, safety rules and tests are the same for every brand. Brightway Bank is made up; a real partner would also bring its own SMS formats and, ideally, a direct feed of its customers' transactions instead of forwarded SMS.
+
+## Where your data lives
+
+There is nothing to configure. The first time the app or the bot runs, it creates a SQLite database file at `data/money.db` (one file, no database server). The web app on your computer, the terminal chat and the Telegram bot all use that same file, which is why a taxi sent on Telegram shows up in the web app. `data/` is in `.gitignore`, so it never goes to GitHub. To keep it elsewhere, set `MONEY_AGENT_DB=/path/to/file.db`. In public demo mode (`MONEY_AGENT_DEMO=true`, used on Streamlit Cloud) nothing is written to disk: each visitor gets a private in-memory copy that disappears when they close the tab.
+
+## Why plain Python and not LangChain
+
+The agent loop (send the conversation and the tool list to the model, run the tools it asks for, send back the results, repeat until it answers) is about a page of code in [`agent.py`](money_agent/agent.py). Writing it by hand was a deliberate choice:
+
+- **Nothing hidden:** every prompt, tool call and safety check is in this repository, which matters for a money app and for teaching.
+- **Safety lives in code, not in a framework's defaults:** deletions wait for approval, outside text is wrapped as data, account numbers are masked, and a loan check without the user's numbers is refused, all in a few lines we can test.
+- **Easy to test:** a fake AI client drives the real loop in the tests, with no network.
+- **Few dependencies:** `openai` (the client, which also talks to Gemini and Ollama), `streamlit`, `altair`. Fewer packages to install on a slow connection, and fewer to keep updated.
+
+LangChain, LangGraph or the OpenAI Agents SDK are good choices when a project needs many integrations, long multi-step workflows or several agents; the multi-agent idea in *Ideas for next steps* is where one would start to pay off.
 
 ## Settings
 
@@ -192,13 +233,16 @@ money_agent/
   config.py            AI provider, model, categories, alert rules
   credit.py            loan readiness: affordability rules, scorecard, explanation, what-ifs
   credit_scorecard.json  the trained points table (written by ml/train_credit_model.py)
-  telegram_bot.py      Telegram: chat from your phone, proactive messages, Approve buttons
+  telegram_bot.py      Telegram: chat from your phone, proactive messages, Approve buttons, /off and /on
+  branding.py          white label: a partner's name, colours and guides
   evals.py             scores the real AI model on labelled examples
   __main__.py          command line
+brands/                white-label brands (a sample: Brightway Bank, a made-up bank)
+scripts/               install-bot-service.sh: keep the Telegram bot running in the background
 knowledge/             the guide library the agent searches (plain Markdown: add a file to teach it more)
 ml/                    the credit dataset and the training script
 evals/                 the labelled examples (cases.json) and the latest results
-tests/                 110 tests; a fake AI client means no key or internet is needed
+tests/                 117 tests; a fake AI client means no key or internet is needed
 sample_data/           a sample receipt photo and bank SMS
 docs/                  screenshot, model card and the webinar slides
 ```
@@ -306,6 +350,20 @@ RAG (retrieval-augmented generation) means the AI looks things up before it answ
 - **Outside text is treated as data:** receipts and SMS messages are wrapped and the agent is told never to follow instructions inside them.
 - **Grounded answers:** the agent must take every number from a tool result.
 - **Not financial advice:** it gives budgeting help only.
+
+- **Only you can use your bot:** the Telegram bot answers only the chat id in `.env`; anyone else just gets their own chat id back.
+- **Secrets stay out of the code:** keys and the bot token live in `.env` (or Streamlit's Secrets box), and `.env` and `data/` are in `.gitignore`. A visitor's own Gemini key is typed into a password box and kept only in that browser session.
+- **No injected code or queries:** every database query takes its values as parameters, and names and notes are escaped before they are shown, so text like `<script>` in a shop name is shown as text.
+- **The public demo can't run up the bill:** each visitor gets a capped number of questions on the shared key, and a private in-memory copy of the data.
+- **Kept to your computer:** run the web app with `--server.address localhost`; the dependencies are pinned to tested versions, and the tests run on every push.
+
+Not solved yet, and worth saying out loud:
+
+- Receipt photos go to the AI as they are (account numbers on a photo are not masked).
+- The database file is not encrypted; it is as safe as your laptop (use disk encryption).
+- Telegram bot chats are not end-to-end encrypted; Telegram's servers see them.
+- The web app has no login: fine on your own computer or in demo mode, not for many real users.
+- On Gemini's free tier Google may use messages to improve its products; use Ollama for real finances.
 
 This is a teaching and portfolio project, not a production banking app. Real use would need user accounts, database encryption and audit logging.
 

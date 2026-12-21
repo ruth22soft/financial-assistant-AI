@@ -70,15 +70,17 @@ class Chunk:
         return f"{self.guide}. {self.section}. {self.text}"
 
 
-_LOADED: list[Chunk] | None = None
+_LOADED: dict[str, list[Chunk]] = {}  # brand id -> its library
 
 
 def default_chunks() -> list[Chunk]:
-    """The guide library, read from disk once per process."""
-    global _LOADED
-    if _LOADED is None:
-        _LOADED = load_chunks()
-    return _LOADED
+    """The guide library, read from disk once per process: the shared guides, plus a white-label
+    partner's own guides (brands/<brand>/guides) when a brand is chosen."""
+    from .branding import current
+    brand = current()
+    if brand.id not in _LOADED:
+        _LOADED[brand.id] = load_chunks() + (load_chunks(brand.guides_dir) if brand.guides_dir else [])
+    return _LOADED[brand.id]
 
 
 def load_chunks(folder: Path = GUIDES_DIR) -> list[Chunk]:

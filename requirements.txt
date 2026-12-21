@@ -1,3 +1,4 @@
-openai>=1.40
-streamlit>=1.50
+# Pinned to the versions the tests run on; raise them on purpose, after the tests pass.
+openai>=3.57,<4
+streamlit>=1.67,<2
 tzdata  # time zones on Windows
