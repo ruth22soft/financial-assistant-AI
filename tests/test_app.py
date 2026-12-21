@@ -153,3 +153,13 @@ def test_a_new_loan_check_opens_its_tab(tmp_path, monkeypatch):
     assert not at.exception
     assert at.tabs[-1].label.endswith("Loan check")
     assert at.session_state.dash_tab.endswith("Loan check")
+
+
+def test_check_in_language_switch(tmp_path, monkeypatch):
+    from money_agent.agent import LANGUAGE_KEY
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "money.db")
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    switch = next(b for b in at.button_group if b.label == "Check-ins written in")
+    switch.set_value("አማርኛ").run()
+    assert not at.exception
+    assert at.session_state.ledger.memories()[LANGUAGE_KEY] == "Amharic"

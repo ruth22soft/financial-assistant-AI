@@ -131,7 +131,7 @@ streamlit run app.py
 
 3. Put that number in `.env` as `TELEGRAM_CHAT_ID=` and start the bot again. It now answers only you.
 
-While it runs, the bot sends the daily check at 20:00 and the weekly summary on Sundays at 18:00 (Addis Ababa time; change with `MONEY_AGENT_DAILY_AT`, `MONEY_AGENT_WEEKLY_AT` and `MONEY_AGENT_TIMEZONE`). You can chat with it, send a receipt photo, forward a bank SMS with `/sms`, and approve deletions with a button.
+While it runs, the bot sends the daily check at 20:00 and the weekly summary on Sundays at 18:00 (Addis Ababa time; change with `MONEY_AGENT_DAILY_AT`, `MONEY_AGENT_WEEKLY_AT` and `MONEY_AGENT_TIMEZONE`). You can chat with it, send a receipt photo, forward a bank SMS with `/sms`, and approve deletions with a button. Send `/amharic` to get the daily check and the Sunday summary in Amharic (`/english` switches back); the web app has the same switch under *Quick check-ins*. Chat replies already follow the language you write in.
 
 Would rather not keep the bot running? Send just the checks from `cron` (Linux/macOS) or Task Scheduler (Windows):
 
@@ -198,7 +198,7 @@ money_agent/
 knowledge/             the guide library the agent searches (plain Markdown: add a file to teach it more)
 ml/                    the credit dataset and the training script
 evals/                 the labelled examples (cases.json) and the latest results
-tests/                 106 tests; a fake AI client means no key or internet is needed
+tests/                 110 tests; a fake AI client means no key or internet is needed
 sample_data/           a sample receipt photo and bank SMS
 docs/                  screenshot, model card and the webinar slides
 ```

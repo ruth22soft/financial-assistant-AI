@@ -18,13 +18,14 @@ from typing import Any, Callable
 import openai
 
 from . import config
-from .agent import MoneyAgent
+from .agent import LANGUAGE_KEY, MoneyAgent
 from .errors import friendly_error
 
 API = "https://api.telegram.org"
 HELP = ("Send me what you spent (\"Paid 200 for a taxi\"), money you received (\"Got my salary, 35,000\"), "
         "a photo of a receipt, or a bank SMS starting with /sms. Ask anything about your money, or for advice "
-        "(\"How does an equb work?\", \"How do I build an emergency fund?\").\n\n/check  daily budget check\n/weekly  weekly summary")
+        "(\"How does an equb work?\", \"How do I build an emergency fund?\").\n\n/check  daily budget check\n/weekly  weekly summary"
+        "\n/amharic  check-ins and summaries in Amharic (/english to switch back)")
 APPROVE, CANCEL = "approve", "cancel"
 MAX_MESSAGE = 4096  # Telegram's limit for one message
 
@@ -113,6 +114,10 @@ class TelegramBot:
             self._reply(self.agent.daily_check)
         elif cmd == "/weekly":
             self._reply(self.agent.weekly_summary)
+        elif cmd in ("/amharic", "/english"):
+            self.agent.ledger.remember(LANGUAGE_KEY, "Amharic" if cmd == "/amharic" else "English")
+            self.say("እሺ! የምሽቱ የበጀት ፍተሻ እና የእሁድ ማጠቃለያ ከአሁን ጀምሮ በአማርኛ ይመጣሉ። (/english ወደ እንግሊዝኛ ይመልሳል)"
+                     if cmd == "/amharic" else "Done! Your evening check and Sunday summary will come in English.")
         elif cmd == "/sms" and rest.strip():
             self._reply(lambda: self.agent.send_sms(rest))
         elif text and (msg.get("forward_origin") or msg.get("forward_date")):

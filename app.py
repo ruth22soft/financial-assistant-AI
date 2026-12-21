@@ -27,7 +27,7 @@ except Exception:  # no secrets file: running locally
 
 from money_agent import config, db  # noqa: E402  (must come after the secrets are loaded)
 from money_agent import agent as agent_module  # noqa: E402
-from money_agent.agent import MoneyAgent
+from money_agent.agent import LANGUAGE_KEY, MoneyAgent
 from money_agent.errors import friendly_error, missing_key_message  # noqa: E402
 from money_agent.seed import seed  # noqa: E402
 from money_agent.tools import Ledger  # noqa: E402
@@ -316,6 +316,16 @@ def check_key(key: str) -> tuple[bool, str]:
         return False, explain(exc)
 
 
+LANGUAGES = {"English": "English", "አማርኛ": "Amharic"}  # label shown -> language saved
+
+
+def _save_language() -> None:
+    """The check-ins and the Sunday summary (also on Telegram) come in the chosen language."""
+    choice = st.session_state.get("checkin_language")
+    if choice:
+        st.session_state.ledger.remember(LANGUAGE_KEY, LANGUAGES[choice])
+
+
 def load_example() -> None:
     """Fill the app with six weeks of made-up money, so people can see how it works."""
     ss = st.session_state
@@ -351,6 +361,10 @@ def render_sidebar() -> None:
             run_agent("How am I doing today?", lambda a: a.daily_check())
         if st.button("Sum up my week", width="stretch", icon=":material/date_range:"):
             run_agent("Sum up my week", lambda a: a.weekly_summary())
+        current = ss.ledger.memories().get(LANGUAGE_KEY, "English")
+        st.segmented_control("Check-ins written in", list(LANGUAGES), key="checkin_language",
+                             default=next((k for k, v in LANGUAGES.items() if v == current), "English"),
+                             on_change=_save_language, width="stretch")
 
         st.divider()
         render_memory()

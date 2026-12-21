@@ -128,3 +128,17 @@ def test_a_forwarded_message_gets_the_sms_protection():
     bot.handle(msg)
     first_request = bot.agent.client.calls[0]["messages"][-1]["content"]
     assert first_request.startswith("<bank_sms>") and "1000123456789" not in first_request
+
+
+
+def test_amharic_command_makes_the_evening_check_amharic(monkeypatch):
+    from money_agent.agent import LANGUAGE_KEY
+    monkeypatch.setattr(config, "DAILY_CHECK_AT", "20:00")
+    bot, ledger, sent = make_bot([completion(content="ሁሉም በጀት ላይ ነው።")], now=datetime(2026, 11, 18, 20, 5))
+    bot.handle(text(ME, "/amharic"))
+    assert ledger.memories()[LANGUAGE_KEY] == "Amharic"
+    assert "በአማርኛ" in messages(sent)[-1]["text"]
+    bot.run_schedule()
+    assert "Write the whole message in Amharic" in bot.agent.client.calls[0]["messages"][-1]["content"]
+    bot.handle(text(ME, "/english"))
+    assert ledger.memories()[LANGUAGE_KEY] == "English"
