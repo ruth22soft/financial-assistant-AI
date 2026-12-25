@@ -72,8 +72,6 @@ DEMO_MODE = os.environ.get("MONEY_AGENT_DEMO", "").strip().lower() in ("1", "tru
 BRAND = os.environ.get("MONEY_AGENT_BRAND", "").strip()
 DEMO_MAX_AI_REQUESTS = int(os.environ.get("MONEY_AGENT_DEMO_MAX_REQUESTS", "30"))
 
-CURRENCY = "birr"
-
 # "Today" is the user's date, not the server's: a cloud server on UTC is still on yesterday
 # between midnight and 03:00 in Addis Ababa.
 TIMEZONE = os.environ.get("MONEY_AGENT_TIMEZONE", "Africa/Addis_Ababa")

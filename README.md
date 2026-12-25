@@ -14,7 +14,7 @@ Most people never keep a budget because writing down every taxi, coffee and groc
 
 It is an **agent**, not a chatbot: it decides which of its 14 tools to use, uses them, checks the result and only then replies.
 
-Built as the live demo for the webinar **"Meet Your AI Financial Assistant: From Expense Tracking to Smart Budgeting"**. It runs on free AI: Google Gemini's free tier, or a local model through Ollama.
+Built as the live demo for the webinar **"Building an Agentic AI Financial Assistant: From Expense Tracking to Intelligent Budgeting and Financial Decision-Making"** (26 December 2026). It runs on free AI: Google Gemini's free tier, or a local model through Ollama.
 
 ![Money Assistant web app: chat on the left, budget dashboard on the right](docs/screenshot.png)
 
@@ -32,7 +32,7 @@ Built as the live demo for the webinar **"Meet Your AI Financial Assistant: From
 - **Messages you first:** on Telegram it sends a daily budget check and a Sunday summary without being asked, and you can chat with it, forward SMS or send receipt photos from your phone.
 - **Checks if a loan is affordable, and explains why:** ask *"Can I afford a 60,000 birr loan over 24 months?"* The agent gathers your answers, then a trained credit-risk scorecard (not the language model) gives the verdict. Every factor is shown in points, with what would help. See [Loan readiness](#loan-readiness-machine-learning-you-can-explain).
 - **Asks before it deletes:** the agent can only *request* a deletion. Nothing is removed until you tap **Approve**.
-- **Is measured, not just tested:** 39 labelled examples (including Amharic, salary SMS, guide questions, an off-topic question and a prompt-injection attempt) score how often the real model gets it right; the latest full run passed 38 of 39 (the miss: one loan reply left out the chance of repaying; that case then passed 3 re-runs out of 3). See [Measuring the agent](#measuring-the-agent).
+- **Is measured, not just tested:** 39 labelled examples (including Amharic, salary SMS, guide questions, an off-topic question and a prompt-injection attempt) score how often the real model gets it right; the latest run (25 Dec 2026) passed all 39, after four cases were re-run: two had hit the free tier's rate limit, and two needed new expected dates once the sample receipt and SMS lost theirs. See [Measuring the agent](#measuring-the-agent).
 - **Shows its work, in plain words:** every step is listed under the reply as *What I did* ("Saved 200 birr under Transport", "Looked it up in the money guides"), with how long it took, so you can watch the agent loop happen. The technical details (model calls, tokens) are in `python -m money_agent stats`.
 - **Lets you see and edit its memory:** the **What I remember** panel lists every rule it has learned, each with a **Forget** button.
 
@@ -64,6 +64,16 @@ This is an **agent**, not a chatbot. The AI model is given a goal and a set of t
 | **Human in the loop:** deletions wait for your Approve | [`tools.py`](money_agent/tools.py): `NEEDS_APPROVAL`, [`agent.py`](money_agent/agent.py): `resolve_pending` |
 
 The AI never touches the database directly. It can only ask for one of fourteen tools; the code validates every request before running it. There is no tool for payments or transfers, so the agent cannot move money.
+
+### Three kinds of AI, and the only one we trained
+
+| Part | What it does | Trained by us? | Code |
+|---|---|---|---|
+| **Language model** (Gemini 3.5 Flash Lite, or a local model through Ollama) | Understands messages and receipt photos, picks the tools, writes the replies | **No.** We call Google's API and never train or fine-tune it. Its behaviour comes from the instructions and tool descriptions we send with every request. | [`agent.py`](money_agent/agent.py) |
+| **Guide search (RAG)** over the ten guides in [`knowledge/`](knowledge/) | Finds the guide passages that match a question by meaning (`gemini-embedding-001` embeddings) and hands them to the language model, which must answer from them | **No.** Nothing is learned: the guides are indexed once and looked up at question time. Edit a guide and the index rebuilds. | [`knowledge.py`](money_agent/knowledge.py) |
+| **Loan scorecard** (logistic regression) | Estimates the chance a loan is repaid and explains it in points per answer | **Yes**, the only trained model: on the German Credit dataset (1,000 loans in [`ml/data/`](ml/data/)) with [`ml/train_credit_model.py`](ml/train_credit_model.py). The app only reads the saved weights in `credit_scorecard.json`. | [`credit.py`](money_agent/credit.py) |
+
+So "training data" in this project means only the loan dataset. RAG trains nothing: it looks things up when a question arrives and puts what it finds in front of the model.
 
 ## Tech stack
 
@@ -246,7 +256,7 @@ ml/                    the credit dataset and the training script
 evals/                 the labelled examples (cases.json) and the latest results
 tests/                 127 tests; a fake AI client means no key or internet is needed
 sample_data/           a sample receipt photo and bank SMS
-docs/                  screenshot, model card and the webinar slides
+docs/                  screenshot and the loan model card
 ```
 
 ## Tests
