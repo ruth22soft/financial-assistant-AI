@@ -1043,3 +1043,24 @@ with left:
     render_chat()
 with right:
     render_dashboard()
+
+
+# ---------------------------------------------------------------- live updates from Telegram
+# The Telegram bot writes to the same database file. Streamlit only redraws after a click, so without this a
+# payment sent from the phone wouldn't show here until the page was touched. SQLite's data_version changes only
+# when another program (the bot) writes to the file, never for this page's own writes, so the page redraws
+# just when there is something new. In the demo every visitor has a private in-memory copy: nothing to watch.
+LIVE_CHECK_SECONDS = 3
+
+
+@st.fragment(run_every=LIVE_CHECK_SECONDS)
+def follow_outside_changes() -> None:
+    ss = st.session_state
+    version = ss.ledger.conn.execute("PRAGMA data_version").fetchone()[0]
+    if ss.setdefault("data_version", version) != version:
+        ss.data_version = version
+        st.rerun(scope="app")
+
+
+if not config.DEMO_MODE:
+    follow_outside_changes()

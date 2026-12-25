@@ -189,7 +189,7 @@ The page shows the partner's name, logo, colours and tagline, the assistant intr
 
 ## Where your data lives
 
-There is nothing to configure. The first time the app or the bot runs, it creates a SQLite database file at `data/money.db` (one file, no database server). The web app on your computer, the terminal chat and the Telegram bot all use that same file, which is why a taxi sent on Telegram shows up in the web app. `data/` is in `.gitignore`, so it never goes to GitHub. To keep it elsewhere, set `MONEY_AGENT_DB=/path/to/file.db`. In public demo mode (`MONEY_AGENT_DEMO=true`, used on Streamlit Cloud) nothing is written to disk: each visitor gets a private in-memory copy that disappears when they close the tab.
+There is nothing to configure. The first time the app or the bot runs, it creates a SQLite database file at `data/money.db` (one file, no database server). The web app on your computer, the terminal chat and the Telegram bot all use that same file, which is why a taxi sent on Telegram shows up in the web app. The open page checks every 3 seconds whether another program (the bot) changed the file, and redraws within a few seconds when it did, so there is no need to reload. The live site on Streamlit Cloud can't see your laptop's file, so for Telegram plus web together, run both on the same computer. `data/` is in `.gitignore`, so it never goes to GitHub. To keep it elsewhere, set `MONEY_AGENT_DB=/path/to/file.db`. In public demo mode (`MONEY_AGENT_DEMO=true`, used on Streamlit Cloud) nothing is written to disk: each visitor gets a private in-memory copy that disappears when they close the tab.
 
 ## Why plain Python and not LangChain
 
