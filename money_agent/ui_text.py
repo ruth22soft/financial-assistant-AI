@@ -48,6 +48,13 @@ AMHARIC: dict[str, str] = {
     "Copy a text message from your bank or telebirr and paste it here":
         "ከባንክዎ ወይም ከቴሌብር የመጣ የጽሑፍ መልዕክት ቀድተው እዚህ ይለጥፉ",
     "Add from this message": "ከዚህ መልዕክት ጨምር",
+    "Language": "ቋንቋ",
+    "Evening and Sunday messages": "የምሽትና የእሁድ መልዕክቶች",
+    "Amharic": "አማርኛ",
+    "English": "እንግሊዝኛ",
+    "On": "በርቷል",
+    "Off": "ጠፍቷል",
+    "Paste the message in the box first.": "መጀመሪያ መልዕክቱን ሳጥኑ ውስጥ ይለጥፉ።",
     "Here's a message from my bank": "ከባንኬ የመጣ መልዕክት ይኸው",
     "Quick check-ins": "ፈጣን ፍተሻዎች",
     "How am I doing today?": "ዛሬ እንዴት ነኝ?",
@@ -357,7 +364,9 @@ def approval_text(summary: str, lang: str) -> str:
     if lang != "Amharic":
         return summary
     for en, am in (("Delete this payment: ", "ይህን ክፍያ ልሰርዝ፦ "), ("Delete this money in: ", "ይህን ገቢ ልሰርዝ፦ "),
-                   ("Remember ", "ላስታውስ፦ ")):
+                   ("Remember ", "ላስታውስ፦ "), ("Deleted: ", "ተሰርዟል፦ "), ("Kept: ", "አልተሰረዘም፦ "),
+                   ("Deleted money in: ", "የተሰረዘ ገቢ፦ "), ("Kept money in: ", "ያልተሰረዘ ገቢ፦ "),
+                   ("Remembered: ", "ተመዝግቧል፦ "), ("Not saved: ", "አልተቀመጠም፦ ")):
         if summary.startswith(en):
             summary = am + summary[len(en):]
     summary = re.sub(r"(\d) birr\b", r"\1 ብር", summary)

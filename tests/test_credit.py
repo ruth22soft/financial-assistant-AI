@@ -57,6 +57,9 @@ def test_unaffordable_loan_fails_the_rule_and_suggests_help(monkeypatch):
     assert all(a["verdict"] != "not_affordable" for a in result["what_would_help"])
     assert result["what_would_help"][0]["loan_amount"] == 100_000  # the full amount, just over longer
     assert result["what_would_help"][0]["months"] == 36
+    # The agent repeats words, not codes: a reply once said "The verdict is medium_risk".
+    assert result["verdict_in_words"] == "not affordable"
+    assert all("_" not in a["verdict_in_words"] for a in result["what_would_help"])
 
 
 def test_no_money_left_is_never_affordable(monkeypatch):

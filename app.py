@@ -298,7 +298,7 @@ def resolve_pending(approved: bool) -> None:
     """The user answered the approval box: run or drop what the agent asked for."""
     ss = st.session_state
     ss.current_actions = []
-    result = ss.agent.resolve_pending(approved)
+    result = "  \n".join(ui_text.approval_text(line, ss.lang) for line in ss.agent.resolve_pending(approved).splitlines())
     ss.chat.append({"role": "assistant", "text": tr("Approved.") + " " + result if approved
                     else tr("Cancelled, nothing changed.") + " " + result,
                     "actions": list(ss.current_actions)})
@@ -403,10 +403,18 @@ def render_sidebar() -> None:
                           lambda a: a.send_receipt_bytes(data, media_type, note), image=data)
 
         st.subheader(":material/sms: " + tr("Paste a bank message"))
+        # Not disabled while empty: the box only reports its text when it loses focus, so a disabled button
+        # stayed grey after a paste and the first click did nothing. The key changes after a message is added,
+        # which empties the box, so the same SMS isn't added twice by accident.
         sms = st.text_area(tr("Copy a text message from your bank or telebirr and paste it here"), height=96,
-                           placeholder="Your account 1000123456789 was debited ETB 80.00 at ...")
-        if st.button(tr("Add from this message"), width="stretch", disabled=not sms.strip()):
-            run_agent(tr("Here's a message from my bank"), lambda a: a.send_sms(sms))
+                           placeholder="Your account 1000123456789 was debited ETB 80.00 at ...",
+                           key=f"sms_{ss.get('sms_key', 0)}")
+        if st.button(tr("Add from this message"), width="stretch"):
+            if sms.strip():
+                ss.sms_key = ss.get("sms_key", 0) + 1
+                run_agent(tr("Here's a message from my bank"), lambda a: a.send_sms(sms))
+            else:
+                st.caption(tr("Paste the message in the box first."))
 
         st.divider()
         st.subheader(":material/forum: " + tr("Quick check-ins"))
@@ -472,6 +480,11 @@ def did_line(name: str, args: dict, is_error: bool) -> str:
     return f":material/warning: Tried to {text[0].lower() + text[1:]}, but something was missing"
 
 
+# Settings saved in memory, shown in words (and translated) instead of "language: Amharic".
+PREFERENCES = {"preference:language": "Language", "preference:reminders": "Evening and Sunday messages"}
+PREFERENCE_VALUES = {"amharic": "Amharic", "english": "English", "on": "On", "off": "Off"}
+
+
 def render_memory() -> None:
     """What the agent has learned about you. It goes into every conversation, so you can remove it."""
     ledger: Ledger = st.session_state.ledger
@@ -482,6 +495,9 @@ def render_memory() -> None:
     for i, (key, value) in enumerate(memories.items()):
         text, button = st.columns([5, 2], vertical_alignment="center")
         name = key.split(":", 1)[-1].strip()  # "merchant:Habesha Restaurant" -> "Habesha Restaurant"
+        if key in PREFERENCES:
+            name = tr(PREFERENCES[key])
+            value = tr(PREFERENCE_VALUES.get(value.strip().lower(), value))
         text.caption(f"**{name}**: {value}")
         if button.button(tr("Forget"), key=f"forget_{i}"):
             ledger.forget(key)

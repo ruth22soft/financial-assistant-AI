@@ -152,7 +152,7 @@ def test_delete_waits_for_approval_then_runs():
     assert agent.pending[0]["summary"] == "Delete this payment: 200 birr, Ride to Bole, Transport, 18 Nov 2026"
     assert json.loads(client.calls[1]["messages"][-1]["content"])["status"] == "waiting_for_user_approval"
 
-    assert "done" in agent.resolve_pending(approved=True)
+    assert agent.resolve_pending(approved=True) == "Deleted: 200 birr, Ride to Bole, Transport, 18 Nov 2026"
     assert ledger.list_expenses()["expenses"] == []
     assert seen == [("delete_expense", False), ("delete_expense", False)]
     agent.ask("Thanks")  # the model is told what happened at the start of the next turn
@@ -171,6 +171,17 @@ def test_moving_on_without_approving_cancels():
     assert agent.pending == []
     assert ledger.get_spending("today")["total"] == 200
     assert "cancelled by the user" in client.calls[2]["messages"][-1]["content"]
+
+
+def test_the_line_after_the_tap_is_plain():
+    agent, ledger, client, _ = make_agent([
+        completion(tool_calls=[call("c1", "delete_expense", {"expense_id": 1})]),
+        completion(content="Tap Approve to delete it."),
+    ])
+    ledger.add_expense(200, "Transport", merchant="Ride to Bole")
+    agent.ask("Delete the taxi")
+    assert agent.resolve_pending(approved=False) == "Kept: 200 birr, Ride to Bole, Transport, 18 Nov 2026"
+    assert ledger.get_spending("today")["total"] == 200
 
 
 def test_photo_is_not_sent_again_on_later_turns():

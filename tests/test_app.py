@@ -225,3 +225,24 @@ def test_loan_check_in_amharic(tmp_path, monkeypatch):
     page = "".join(m.value for m in at.markdown)
     assert "የመመለስ ዕድል" in page and "**አቅሜ ይችላል?** 60,000 ብር" in page
     assert "How long the loan is" not in page and "የብድሩ ርዝመት" in page  # the scorecard questions too
+
+
+def test_bank_message_box_adds_on_the_first_click_and_empties(tmp_path, monkeypatch):
+    # The button used to be greyed out until the box lost focus, so right after a paste the first click did nothing.
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "money.db")
+    monkeypatch.setattr(config, "api_key", lambda: "test-key")
+    monkeypatch.setattr(agent_module, "make_client", lambda key=None: _FakeClient(key))
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    add = next(b for b in at.sidebar.button if b.label == "Add from this message")
+    assert not add.disabled
+
+    add.click().run()  # nothing pasted yet: a hint, and no AI call
+    assert not at.exception and not at.session_state.chat
+    assert any("Paste the message in the box first." in c.value for c in at.sidebar.caption)
+
+    at.sidebar.text_area(key="sms_0").input("Your account 1000123456789 was debited ETB 80.00 at Bole Cafe").run()
+    next(b for b in at.sidebar.button if b.label == "Add from this message").click().run()
+    assert not at.exception
+    assert at.session_state.chat[0]["text"] == "Here's a message from my bank"
+    assert at.session_state.chat[1]["text"] == "Saved."
+    assert at.sidebar.text_area(key="sms_1").value == ""  # emptied, so it isn't added twice

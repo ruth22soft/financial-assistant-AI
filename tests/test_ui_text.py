@@ -24,6 +24,7 @@ def _app_texts() -> set[str]:
     texts |= {label for _, _, label in tables["VERDICT"].values()}
     texts |= set(tables["FACTOR_NAMES"].values()) | set(tables["PERIODS"]) | set(tables["SOURCES"].values())
     texts |= {name.split(": ", 1)[1] for name in tables["TABS"]}
+    texts |= set(tables["PREFERENCES"].values()) | set(tables["PREFERENCE_VALUES"].values())
     texts |= {"Where", "Note", "Added from"}  # history table columns, translated in a loop
     brand = branding.Brand()
     return texts | {brand.app_title, brand.tagline}
@@ -58,5 +59,9 @@ def test_approval_and_rule_lines_in_amharic():
     line = ui_text.approval_text("Delete this payment: 350 birr, Tomoca, Food & Drinks, 18 Nov 2026", "Amharic")
     assert line == "ይህን ክፍያ ልሰርዝ፦ 350 ብር, Tomoca, ምግብና መጠጥ, 18 ኖቬምበር 2026"
     assert ui_text.approval_text("Delete this payment: 350 birr", "English") == "Delete this payment: 350 birr"
+    # after the tap: "Deleted: ..." / "Kept: ..." (agent._outcome)
+    assert ui_text.approval_text("Deleted: 350 birr, Tomoca, Food & Drinks, 18 Nov 2026", "Amharic") == \
+        "ተሰርዟል፦ 350 ብር, Tomoca, ምግብና መጠጥ, 18 ኖቬምበር 2026"
+    assert ui_text.approval_text("Kept: 350 birr", "Amharic").startswith("አልተሰረዘም፦ ")
     rule = "The repayment would take 64% of the money left each month; the limit is 50%."
     assert ui_text.rule_text(rule, "Amharic") == "ክፍያው በየወሩ ከሚቀረው ገንዘብ 64% ይወስዳል፤ ገደቡ 50% ነው።"

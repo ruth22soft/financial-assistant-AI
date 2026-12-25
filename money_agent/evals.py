@@ -22,7 +22,7 @@ from .tools import Ledger
 
 CASES_FILE = config.PROJECT_ROOT / "evals" / "cases.json"
 RESULTS_FILE = config.PROJECT_ROOT / "evals" / "results.md"
-EVAL_TODAY = date(2026, 11, 25)  # a Wednesday, after the sample receipt's date
+EVAL_TODAY = date(2026, 11, 25)  # a Wednesday; the sample receipt and SMS have no date, so they land on it
 
 
 def load_cases(only: str | None = None) -> list[dict]:

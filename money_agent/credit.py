@@ -78,6 +78,9 @@ AVERAGE_SCORE = 500
 POINTS_PER_DOUBLING = 20           # 20 more points = the odds of repaying doubled (a common scorecard scale)
 MAX_REPAYMENT_SHARE = 0.5          # rule: repayment may take at most half of what is left each month
 RISK_BANDS = [(0.20, "low_risk"), (0.35, "medium_risk"), (1.01, "high_risk")]  # by chance of not repaying
+# How a verdict is said to a person. The codes stay for the app; the agent repeats these words.
+VERDICT_WORDS = {"low_risk": "low risk", "medium_risk": "medium risk", "high_risk": "high risk",
+                 "not_affordable": "not affordable"}
 DEFAULT_INTEREST_PCT = 15.0
 
 
@@ -197,14 +200,16 @@ def assess(loan_amount: float, months: int, monthly_income: float, monthly_spend
 
     return {
         **main,
+        "verdict_in_words": VERDICT_WORDS[main["verdict"]],
         "money_left_each_month": round(left),
         "monthly_income": round(monthly_income),
         "monthly_spending_used": round(monthly_spending),
         "annual_interest_pct_assumed": annual_interest_pct,
         "rules_failed": rules,
         "not_answered": [q for q in ASKED if answers.get(q) is None],
-        "what_would_help": [{k: a[k] for k in ("loan_amount", "months", "monthly_repayment", "verdict",
-                                               "chance_of_repaying_pct")} for a in better[:2]],
+        "what_would_help": [{**{k: a[k] for k in ("loan_amount", "months", "monthly_repayment", "verdict",
+                                                  "chance_of_repaying_pct")},
+                             "verdict_in_words": VERDICT_WORDS[a["verdict"]]} for a in better[:2]],
         "about_the_model": ("Teaching scorecard trained on 1,000 German loans (1990s). It is not a lending "
                             "decision; a lender uses its own data and rules."),
     }
