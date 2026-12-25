@@ -39,6 +39,12 @@ from money_agent.tools import Ledger, ToolError  # noqa: E402
 
 from money_agent import branding, ui_text  # noqa: E402
 
+# Secrets saved on Streamlit Cloud while the app is running reach os.environ (above) on the next page load,
+# but config read its settings once, at start. Read the two that switch on the owner's online records again.
+for _name in ("DATABASE_URL", "OWNER_PASSWORD"):
+    if not getattr(config, _name):
+        setattr(config, _name, os.environ.get(_name, "").strip())
+
 BRAND = branding.current()  # white label: MONEY_AGENT_BRAND=brightway shows a partner's brand
 st.set_page_config(page_title=BRAND.app_title, page_icon=":material/account_balance_wallet:", layout="wide")
 

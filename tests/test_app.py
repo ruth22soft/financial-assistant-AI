@@ -283,3 +283,17 @@ def test_example_money_asks_before_replacing_your_own_records(tmp_path, monkeypa
     assert len(copies) == 1
     import sqlite3
     assert sqlite3.connect(copies[0]).execute("SELECT note FROM expenses").fetchall() == [("Bracelet",)]
+
+
+def test_owner_sign_in_appears_when_the_secrets_arrive_after_start(tmp_path, monkeypatch):
+    """On Streamlit Cloud, secrets saved while the app runs reach the environment, not the settings read at start."""
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "money.db")
+    monkeypatch.setattr(config, "DEMO_MODE", True)
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    assert not any(e.label == "Owner sign-in" for e in at.sidebar.expander)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pw@example.invalid/db")
+    monkeypatch.setenv("OWNER_PASSWORD", "long secret phrase")
+    at.run()
+    assert not at.exception
+    assert any(e.label == "Owner sign-in" for e in at.sidebar.expander)
+    assert at.session_state.ledger.real_record_count() == 0       # visitors still get example money

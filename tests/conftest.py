@@ -18,6 +18,8 @@ TEST_PG = os.environ.get("MONEY_AGENT_TEST_PG", "")
 def _no_online_database(monkeypatch):
     monkeypatch.setattr(config, "DATABASE_URL", "")
     monkeypatch.setattr(config, "OWNER_PASSWORD", "")
+    monkeypatch.delenv("DATABASE_URL", raising=False)   # .env is loaded into the environment: hide it
+    monkeypatch.delenv("OWNER_PASSWORD", raising=False)
 
 
 @pytest.fixture
