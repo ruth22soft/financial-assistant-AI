@@ -5,6 +5,7 @@ Then open the address it prints (usually http://localhost:8501).
 """
 from __future__ import annotations
 
+import hmac
 import html
 import json
 import os
@@ -213,6 +214,11 @@ st.markdown("""
 
 
 # ---------------------------------------------------------------- session state
+def is_demo() -> bool:
+    """Visitors to the public website get private example money. The owner, signed in with the password, doesn't."""
+    return config.DEMO_MODE and not st.session_state.get("owner")
+
+
 def init_state() -> None:
     ss = st.session_state
     if "ledger" in ss and type(ss.ledger) is not Ledger:
@@ -221,11 +227,17 @@ def init_state() -> None:
         for name in ("ledger", "agent", "last_loan"):
             ss.pop(name, None)
     if "ledger" not in ss:
-        if config.DEMO_MODE:  # a private, throwaway database for each visitor, pre-filled
+        if is_demo():  # a private, throwaway database for each visitor, pre-filled
             ss.ledger = Ledger(db.connect(":memory:", check_same_thread=False))
             seed(ss.ledger)
-        else:
-            ss.ledger = Ledger(db.connect(config.DB_PATH, check_same_thread=False))
+        else:  # your own records: the online database if DATABASE_URL is set, otherwise data/money.db
+            try:
+                ss.ledger = Ledger(db.connect(config.database(), check_same_thread=False))
+            except Exception:
+                ss.pop("owner", None)
+                st.error(tr("Couldn't reach the online database. Check DATABASE_URL and the internet connection, "
+                            "then reload the page."), icon=":material/cloud_off:")
+                st.stop()
             try:
                 db.daily_backup(ss.ledger.conn, BACKUP_FOLDER, ss.ledger.today)  # one copy a day, last 14 kept
             except Exception:  # a failed copy must never stop the page
@@ -286,7 +298,7 @@ def run_agent(user_text: str, call, image: bytes | None = None) -> None:
     shared = active_key()[1] == "shared"
     if agent is None:
         reply = no_key_message()
-    elif config.DEMO_MODE and shared and ss.ai_requests >= config.DEMO_MAX_AI_REQUESTS:
+    elif is_demo() and shared and ss.ai_requests >= config.DEMO_MAX_AI_REQUESTS:
         reply = tr("You've used all the free questions in this demo. To keep going, add your own free key under "
                    "**Your free Google key** in the side menu (get one at {page}).", page=KEY_PAGE)
     else:
@@ -324,7 +336,7 @@ def render_key_box() -> None:
             st.caption(tr("The assistant needs a free key from Google to chat. It takes about a minute: sign in "
                           "with Google, click **Create API key**, and paste it here."))
         elif source == "shared":
-            left = max(0, config.DEMO_MAX_AI_REQUESTS - ss.ai_requests) if config.DEMO_MODE else None
+            left = max(0, config.DEMO_MAX_AI_REQUESTS - ss.ai_requests) if is_demo() else None
             extra = " " + tr("You have {n} free questions left.", n=left) if left is not None else ""
             st.caption(tr("You can chat right away.") + extra + " "
                        + tr("Add your own free key to keep going without a limit."))
@@ -391,7 +403,7 @@ def load_example() -> None:
     """Fill the app with six weeks of made-up money, so people can see how it works."""
     ss = st.session_state
     ss.pop("confirm_example", None)
-    if not config.DEMO_MODE:  # your own records: keep a copy before they are replaced
+    if not is_demo():  # your own records: keep a copy before they are replaced
         db.backup_before(ss.ledger.conn, BACKUP_FOLDER, "example")
     kept = {k: v for k, v in ss.ledger.memories().items() if k.startswith("preference:")}  # language, reminders
     seed(ss.ledger, reset=True)
@@ -400,10 +412,44 @@ def load_example() -> None:
     ss.chat, ss.agent, ss.last_loan = [], None, None
 
 
+MAX_PASSWORD_TRIES = 5
+
+
+def switch_records(owner: bool) -> None:
+    """Swap between the visitor's example money and the owner's own records."""
+    ss = st.session_state
+    ss.owner = owner
+    for name in ("ledger", "agent", "last_loan", "data_version", "confirm_example"):
+        ss.pop(name, None)
+    ss.chat = []
+    st.rerun()
+
+
+def render_owner_box() -> None:
+    """On the public website: the owner types the password to open their own records (the online database)."""
+    ss = st.session_state
+    if ss.get("owner"):
+        st.caption(":material/verified_user: " + tr("Signed in: these are your own records."))
+        if st.button(tr("Sign out"), width="stretch", key="owner_out", icon=":material/logout:"):
+            switch_records(owner=False)
+        return
+    with st.expander(tr("Owner sign-in"), icon=":material/lock:"):
+        with st.form("owner_form", border=False, clear_on_submit=True):
+            password = st.text_input(tr("Password"), type="password")
+            if st.form_submit_button(tr("Open my records"), width="stretch"):
+                if ss.get("owner_tries", 0) >= MAX_PASSWORD_TRIES:
+                    st.error(tr("Too many tries. Close the page and try again later."))
+                elif hmac.compare_digest(password.encode(), config.OWNER_PASSWORD.encode()):
+                    switch_records(owner=True)
+                else:
+                    ss.owner_tries = ss.get("owner_tries", 0) + 1
+                    st.error(tr("That password isn't right."))
+
+
 def ask_before_example() -> None:
     """Example money replaces everything. If there are records you added yourself, ask first."""
     ss = st.session_state
-    if config.DEMO_MODE or ss.ledger.real_record_count() == 0:
+    if is_demo() or ss.ledger.real_record_count() == 0:
         load_example()
     else:
         ss.confirm_example = True
@@ -460,6 +506,8 @@ def render_sidebar() -> None:
             yes, no = st.columns(2)
             yes.button(tr("Replace"), type="primary", width="stretch", on_click=load_example, key="example_yes")
             no.button(tr("Cancel"), width="stretch", key="example_no", on_click=lambda: ss.pop("confirm_example", None))
+        if config.DEMO_MODE and config.DATABASE_URL and config.OWNER_PASSWORD:
+            render_owner_box()
         if config.PROVIDER == "gemini":
             render_key_box()
         st.caption(":material/lock: " + tr("Your account numbers are hidden before anything is sent to the AI, "
@@ -1110,7 +1158,7 @@ st.markdown(f'<div class="hero"><div class="hero-hi">{_greeting} 👋</div>'
             unsafe_allow_html=True)
 if BRAND.white_label:
     st.caption(tr("Offered by {partner} · powered by Money Assistant", partner=BRAND.partner))
-if config.DEMO_MODE:
+if is_demo():
     st.info(tr("You're trying the demo with **example money**. It resets when you close this page, so please don't "
                "type real bank details."), icon=":material/science:")
 render_sidebar()
@@ -1122,7 +1170,7 @@ with right:
 
 
 # ---------------------------------------------------------------- live updates from Telegram
-# The Telegram bot writes to the same database file. Streamlit only redraws after a click, so without this a
+# The Telegram bot writes to the same database (the local file or the online one). Streamlit only redraws after a click, so without this a
 # payment sent from the phone wouldn't show here until the page was touched. SQLite's data_version changes only
 # when another program (the bot) writes to the file, never for this page's own writes, so the page redraws
 # just when there is something new. In the demo every visitor has a private in-memory copy: nothing to watch.
@@ -1132,11 +1180,11 @@ LIVE_CHECK_SECONDS = 3
 @st.fragment(run_every=LIVE_CHECK_SECONDS)
 def follow_outside_changes() -> None:
     ss = st.session_state
-    version = ss.ledger.conn.execute("PRAGMA data_version").fetchone()[0]
+    version = ss.ledger.data_version()
     if ss.setdefault("data_version", version) != version:
         ss.data_version = version
         st.rerun(scope="app")
 
 
-if not config.DEMO_MODE:
+if not is_demo():
     follow_outside_changes()

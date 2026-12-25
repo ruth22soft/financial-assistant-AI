@@ -68,7 +68,8 @@ def seed(ledger: Ledger, days: int = 45, reset: bool = False) -> int:
                          (day.isoformat(), SALARY, "Salary", "Employer"))
             count += 1
     for category, limit in BUDGETS.items():
-        conn.execute("INSERT OR REPLACE INTO budgets (category, monthly_limit) VALUES (?, ?)", (category, limit))
+        conn.execute("INSERT INTO budgets (category, monthly_limit) VALUES (?, ?) "
+                     "ON CONFLICT(category) DO UPDATE SET monthly_limit = excluded.monthly_limit", (category, limit))
     count += _set_up_demo_story(ledger)
     conn.commit()
     return count

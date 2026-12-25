@@ -2,3 +2,4 @@
 openai>=3.57,<4
 streamlit>=1.67,<2
 tzdata  # time zones on Windows
+psycopg[binary]>=3.2,<4  # the online database (PostgreSQL), when DATABASE_URL is set

@@ -277,6 +277,15 @@ AMHARIC: dict[str, str] = {
     "This replaces all {n} of your own records with made-up ones. A copy is saved first in data/backups.":
         "ይህ ያስገቧቸውን {n} መዝገቦች በሙሉ በምናባዊ ይተካል። መጀመሪያ ቅጂ በ data/backups ውስጥ ይቀመጣል።",
     "Replace": "ተካ",
+    "Couldn't reach the online database. Check DATABASE_URL and the internet connection, then reload the page.":
+        "የኦንላይን ዳታቤዙን ማግኘት አልተቻለም። DATABASE_URL እና የኢንተርኔት ግንኙነቱን ያረጋግጡ፣ ከዚያ ገጹን እንደገና ይጫኑ።",
+    "Signed in: these are your own records.": "ገብተዋል፦ እነዚህ የራስዎ መዝገቦች ናቸው።",
+    "Sign out": "ውጣ",
+    "Owner sign-in": "የባለቤት መግቢያ",
+    "Password": "የይለፍ ቃል",
+    "Open my records": "መዝገቦቼን ክፈት",
+    "Too many tries. Close the page and try again later.": "በጣም ብዙ ሙከራ። ገጹን ዘግተው ቆይተው እንደገና ይሞክሩ።",
+    "That password isn't right.": "የይለፍ ቃሉ ትክክል አይደለም።",
     "✉️ Bank SMS": "✉️ የባንክ መልዕክት",
     "🧾 Receipt": "🧾 ደረሰኝ",
     "🧪 Example": "🧪 ምሳሌ",

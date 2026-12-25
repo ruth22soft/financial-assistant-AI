@@ -186,7 +186,7 @@ bash scripts/install-bot-service.sh remove     # undo
 
 After that, only the web app needs starting by hand. Don't also run the bot in a terminal: two copies clash, because Telegram lets only one receive your messages.
 
-The live site on Streamlit Cloud never shows Telegram entries: it gives each visitor their own example money. For the bot and the page together, use the local address above.
+The live site on Streamlit Cloud gives each visitor their own example money, so it shows your Telegram entries only once your records are online and you've signed in as the owner (see *Keep your records online* below). Without that, use the local address above for the bot and the page together.
 
 ## Deploy it free on Streamlit Community Cloud
 
@@ -208,6 +208,45 @@ The live site on Streamlit Cloud never shows Telegram entries: it gives each vis
 - **With it:** visitors can try the app straight away, up to 30 AI requests per session on your key, then they're asked for their own. Use a free-tier key with billing turned off, so the worst case is hitting the free daily limit.
 - **Without it:** every visitor pastes their own key before chatting, and your key is never used.
 
+### Keep your records online, shared by the website, the bot and any laptop
+
+By default your records are a file on one laptop (`data/money.db`), and the public website only shows example money. To use your real records from anywhere, put them in a free online PostgreSQL database, for example on [Neon](https://neon.tech):
+
+1. Create a Neon project and copy its connection string (it starts with `postgresql://`).
+2. In `.env` on your laptop add:
+
+   ```
+   DATABASE_URL=postgresql://...the whole string...
+   ```
+
+3. Copy the records you already have into it, once:
+
+   ```bash
+   .venv/bin/python -m money_agent copy-to-online
+   ```
+
+   It refuses if the online database already has records; `--force` replaces them, after saving a copy of the online records in `data/backups/`.
+
+4. In the Streamlit **Secrets** box add two lines. Each value goes in double quotes; `OWNER_PASSWORD` is a password you make up:
+
+   ```toml
+   DATABASE_URL = "postgresql://...the whole string..."
+   OWNER_PASSWORD = "a long phrase only you know"
+   ```
+
+   Then **Reboot app** (share.streamlit.io → ⋮ next to the app).
+
+On the website, visitors still get their own example money. You open **Owner sign-in** in the side menu, type the password, and see your real records; **Sign out** goes back to the example. Five wrong tries lock the box for that page.
+
+The Telegram bot can now run on any computer that has the same `.env`: whatever you send it appears on the website within a few seconds. Run only one copy of the bot at a time.
+
+Good to know:
+
+- **Speed:** the page asks the database about 37 small questions per redraw. The website's servers are close to Neon, so it is quick. From a laptop far from the database's region each question takes a moment (about 0.2 s from Addis Ababa to Neon's US East), so there, use the website to look at your records; the bot is fine (a reply needs only a few).
+- **Backups:** the bot and the laptop app still save a daily copy, now of the online records, in `data/backups/` as ordinary SQLite files. Neon also keeps its own history.
+- **Without `DATABASE_URL`** everything works exactly as before, on the local file.
+- **Tests** use SQLite. To also run them against PostgreSQL, point `MONEY_AGENT_TEST_PG` at a throwaway server (never your real one): `MONEY_AGENT_TEST_PG=postgresql://postgres@localhost:5432/postgres pytest`.
+
 ## White label: the same assistant under a partner's brand
 
 *White label* means one company builds the product and a partner (a bank, a microfinance institution, a fintech) offers it to its own customers under its own name. Here a brand is a folder in [`brands/`](brands/):
@@ -225,7 +264,7 @@ The page shows the partner's name, logo, colours and tagline, the assistant intr
 
 ## Where your data lives
 
-There is nothing to configure. The first time the app or the bot runs, it creates a SQLite database file at `data/money.db` (one file, no database server). The web app on your computer, the terminal chat and the Telegram bot all use that same file, which is why a taxi sent on Telegram shows up in the web app. The open page checks every 3 seconds whether another program (the bot) changed the file, and redraws within a few seconds when it did, so there is no need to reload. The live site on Streamlit Cloud can't see your laptop's file, so for Telegram plus web together, run both on the same computer. `data/` is in `.gitignore`, so it never goes to GitHub. To keep it elsewhere, set `MONEY_AGENT_DB=/path/to/file.db`. In public demo mode (`MONEY_AGENT_DEMO=true`, used on Streamlit Cloud) nothing is written to disk: each visitor gets a private in-memory copy that disappears when they close the tab.
+There is nothing to configure. (To keep your records online instead, see *Keep your records online* above.) The first time the app or the bot runs, it creates a SQLite database file at `data/money.db` (one file, no database server). The web app on your computer, the terminal chat and the Telegram bot all use that same file, which is why a taxi sent on Telegram shows up in the web app. The open page checks every 3 seconds whether another program (the bot) changed the file, and redraws within a few seconds when it did, so there is no need to reload. The live site on Streamlit Cloud can't see your laptop's file, so for Telegram plus web together, run both on the same computer. `data/` is in `.gitignore`, so it never goes to GitHub. To keep it elsewhere, set `MONEY_AGENT_DB=/path/to/file.db`. In public demo mode (`MONEY_AGENT_DEMO=true`, used on Streamlit Cloud) nothing is written to disk: each visitor gets a private in-memory copy that disappears when they close the tab.
 
 **Backups:** every day the web app or the bot saves a copy of the database in `data/backups/` (`money-2026-12-25.db` and so on; the last 14 are kept). **Try with example money** replaces all your records, so if you have added any yourself it asks first and saves a copy (`money-...-before-example.db`) before replacing them. To go back to a copy, stop the app and the bot and copy it over `data/money.db`. In the app's History tab, the *Added from* column shows where each entry came from: Chat, Telegram, Receipt, Bank SMS or Example.
 
@@ -292,7 +331,7 @@ scripts/               install-bot-service.sh: keep the Telegram bot running in 
 knowledge/             the guide library the agent searches (plain Markdown: add a file to teach it more)
 ml/                    the credit dataset and the training script
 evals/                 the labelled examples (cases.json) and the latest results
-tests/                 144 tests; a fake AI client means no key or internet is needed
+tests/                 145 tests, plus 32 that also run on PostgreSQL; a fake AI client means no key or internet is needed
 sample_data/           a sample receipt photo and bank SMS
 docs/                  screenshot and the loan model card
 ```

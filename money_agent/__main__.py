@@ -8,6 +8,7 @@
     python -m money_agent telegram          # chat on Telegram; it also sends the checks itself
     python -m money_agent eval              # score the agent on labelled examples (uses the AI)
     python -m money_agent stats             # time, tokens and tools of recent replies (no AI)
+    python -m money_agent copy-to-online    # copy data/money.db into the online database (DATABASE_URL), once
 """
 from __future__ import annotations
 
@@ -149,7 +150,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="money_agent", description="AI Financial Assistant")
     parser.add_argument("command", nargs="?", default="chat",
                         choices=["chat", "seed", "report", "daily-check", "weekly-summary", "ping", "telegram",
-                                 "eval", "stats"])
+                                 "eval", "stats", "copy-to-online"])
+    parser.add_argument("--force", action="store_true",
+                        help="with copy-to-online: replace records that are already in the online database")
     parser.add_argument("--reset", action="store_true", help="with seed: clear the database first")
     parser.add_argument("--quiet", action="store_true", help="hide the tool calls the agent makes")
     parser.add_argument("--telegram", action="store_true",
@@ -159,11 +162,14 @@ def main(argv: list[str] | None = None) -> int:
                         help="with eval: seconds between cases, to stay under free-tier rate limits")
     args = parser.parse_args(argv)
 
-    ledger = Ledger(db.connect(DB_PATH))
+    if args.command == "copy-to-online":
+        return copy_to_online(args.force)
+    ledger = Ledger(db.connect(config.database()))
 
     if args.command == "seed":
         n = seed(ledger, reset=args.reset)
-        print(f"Added {n} sample records (spending and a monthly salary) and 6 budgets to {DB_PATH}")
+        print(f"Added {n} sample records (spending and a monthly salary) and 6 budgets to "
+              f"{'the online database' if config.DATABASE_URL else DB_PATH}")
         return 0
     if args.command == "report":
         print(report(ledger))
@@ -198,7 +204,7 @@ def main(argv: list[str] | None = None) -> int:
         if not config.TELEGRAM_CHAT_ID:
             print("No TELEGRAM_CHAT_ID yet: send your bot any message and it will reply with your chat id.")
         TelegramBot(agent, config.TELEGRAM_CHAT_ID,
-                    state_path=config.DB_PATH.parent / "telegram_state.json").run_forever()
+                    state_path=config.data_dir() / "telegram_state.json").run_forever()
     elif args.command in ("daily-check", "weekly-summary"):
         reply = _call(agent.daily_check if args.command == "daily-check" else agent.weekly_summary)
         print(reply)
@@ -207,6 +213,29 @@ def main(argv: list[str] | None = None) -> int:
             send(reply)
     else:
         chat(agent, ledger)
+    return 0
+
+
+def copy_to_online(force: bool = False) -> int:
+    """Copy the records in the local file (data/money.db) into the online database, once."""
+    if not config.DATABASE_URL:
+        print("No DATABASE_URL. Put your online database's address in .env as DATABASE_URL=postgresql://...")
+        return 2
+    if not DB_PATH.exists():
+        print(f"No local database at {DB_PATH}, so there is nothing to copy.")
+        return 2
+    local = db.connect(DB_PATH)
+    online = db.connect(config.DATABASE_URL)
+    already = sum(online.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("expenses", "income"))
+    if already and not force:
+        print(f"The online database already has {already} records. Nothing was copied. To replace them with the "
+              "local ones, run again with --force (a copy of the online records is saved in data/backups first).")
+        return 1
+    if already:
+        saved = db.backup_before(online, config.data_dir() / "backups", "copy-to-online")
+        print(f"Saved the online records first: {saved}")
+    counts = db.copy_records(local, online)
+    print("Copied to the online database: " + ", ".join(f"{n} {table}" for table, n in counts.items()))
     return 0
 
 

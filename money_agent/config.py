@@ -62,6 +62,21 @@ def api_key() -> str | None:
 
 # ---------------------------------------------------------------- app settings
 DB_PATH = Path(os.environ.get("MONEY_AGENT_DB", PROJECT_ROOT / "data" / "money.db"))
+# Online database (PostgreSQL, e.g. on Neon). When set, the website, the Telegram bot and any laptop
+# all use the same records instead of the local file above.
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+# On the public website: the password that opens your own records. Visitors without it get example money.
+OWNER_PASSWORD = os.environ.get("OWNER_PASSWORD", "").strip()
+
+
+def database() -> Path | str:
+    """Where the records are: the online database if DATABASE_URL is set, otherwise the local file."""
+    return DATABASE_URL or DB_PATH
+
+
+def data_dir() -> Path:
+    """Backups and the bot's memory of what it sent live next to the local database file."""
+    return DB_PATH.parent
 # The guide library's embeddings, saved so a restart doesn't compute them again.
 KNOWLEDGE_CACHE = PROJECT_ROOT / "data" / "knowledge_index.json"
 

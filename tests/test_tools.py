@@ -11,8 +11,8 @@ TODAY = date(2026, 11, 18)  # day 18 of a 30-day month, like the demo story
 
 
 @pytest.fixture
-def ledger():
-    return Ledger(db.connect(":memory:"), today=lambda: TODAY)
+def ledger(any_db):
+    return Ledger(any_db, today=lambda: TODAY)
 
 
 def test_add_expense_defaults_to_today_and_reports_budget(ledger):
@@ -185,3 +185,13 @@ def test_unknown_category_still_refused_and_tool_list_follows_the_ledger(ledger)
     tools = {t["function"]["name"]: t["function"] for t in openai_tools(ledger.categories())}
     assert "Car" in tools["add_expense"]["parameters"]["properties"]["category"]["enum"]
     assert "Car" not in openai_tools()[0]["function"]["parameters"]["properties"]["category"]["enum"]
+
+
+def test_dashboard_queries_work_with_and_without_exclusions(ledger):
+    ledger.add_expense(12000, "Rent & Utilities", spent_on="2026-11-01")
+    ledger.add_expense(200, "Transport", spent_on="2026-11-01")
+    every = {d["day"]: d["total"] for d in ledger.daily_spending("this_month")}
+    everyday = {d["day"]: d["total"] for d in ledger.daily_spending("this_month", exclude={"Rent & Utilities"})}
+    assert every["2026-11-01"] == 12200 and everyday["2026-11-01"] == 200
+    assert len(ledger.expenses_in("this_month")) == 2
+    assert ledger.forecast_month()["spent_so_far"] == 12200

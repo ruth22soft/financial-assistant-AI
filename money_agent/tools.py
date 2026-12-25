@@ -11,7 +11,7 @@ import sqlite3
 from datetime import date, datetime, timedelta
 from typing import Any, Callable
 
-from . import credit
+from . import credit, db
 from .knowledge import KnowledgeBase
 from .config import (ALERT_THRESHOLD, CATEGORIES, FIXED_CATEGORIES, INCOME_KINDS, REGULAR_INCOME_KINDS,
                      local_today)
@@ -152,6 +152,10 @@ class Ledger:
         self.conn.execute("DELETE FROM categories WHERE name = ?", (match,))
         self.conn.commit()
         return {"removed_category": match}
+
+    def data_version(self) -> int:
+        """Changes when another program (the Telegram bot) changes the records; the open page redraws then."""
+        return db.data_version(self.conn)
 
     def real_record_count(self) -> int:
         """Expenses and income the user added (not the example money)."""
@@ -415,9 +419,9 @@ class Ledger:
         `exclude` leaves categories out, e.g. fixed bills, so everyday habits show."""
         start, end = _period_bounds(period, self.today)
         skip = sorted(exclude)
+        leave_out = f"AND category NOT IN ({','.join('?' * len(skip))}) " if skip else ""  # "IN ()" breaks PostgreSQL
         rows = dict(self.conn.execute(
-            "SELECT spent_on, SUM(amount) FROM expenses WHERE spent_on BETWEEN ? AND ? "
-            f"AND category NOT IN ({','.join('?' * len(skip))}) GROUP BY spent_on",
+            f"SELECT spent_on, SUM(amount) FROM expenses WHERE spent_on BETWEEN ? AND ? {leave_out}GROUP BY spent_on",
             (start.isoformat(), end.isoformat(), *skip)).fetchall())
         days = (end - start).days + 1
         return [{"day": (start + timedelta(days=i)).isoformat(),

@@ -214,7 +214,7 @@ class TelegramBot:
     def backup_once_a_day(self) -> None:
         """The bot runs for days, so it also keeps the daily copy of the database (data/backups/)."""
         try:
-            db.daily_backup(self.agent.ledger.conn, config.DB_PATH.parent / "backups", self.agent.ledger.today)
+            db.daily_backup(self.agent.ledger.conn, config.data_dir() / "backups", self.agent.ledger.today)
         except Exception as exc:  # a failed copy must never stop the bot
             print(f"Backup failed: {exc}")
 
