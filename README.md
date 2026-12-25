@@ -255,7 +255,7 @@ scripts/               install-bot-service.sh: keep the Telegram bot running in 
 knowledge/             the guide library the agent searches (plain Markdown: add a file to teach it more)
 ml/                    the credit dataset and the training script
 evals/                 the labelled examples (cases.json) and the latest results
-tests/                 137 tests; a fake AI client means no key or internet is needed
+tests/                 138 tests; a fake AI client means no key or internet is needed
 sample_data/           a sample receipt photo and bank SMS
 docs/                  screenshot and the loan model card
 ```

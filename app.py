@@ -25,6 +25,10 @@ try:
 except Exception:  # no secrets file: running locally
     pass
 
+from money_agent.freshness import reload_if_changed  # noqa: E402
+
+reload_if_changed()  # after an update, never mix the new page with old money_agent code
+
 from money_agent import config, db  # noqa: E402  (must come after the secrets are loaded)
 from money_agent import agent as agent_module  # noqa: E402
 from money_agent.agent import LANGUAGE_KEY, MoneyAgent
