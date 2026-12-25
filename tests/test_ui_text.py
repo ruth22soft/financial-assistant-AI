@@ -65,3 +65,11 @@ def test_approval_and_rule_lines_in_amharic():
     assert ui_text.approval_text("Kept: 350 birr", "Amharic").startswith("አልተሰረዘም፦ ")
     rule = "The repayment would take 64% of the money left each month; the limit is 50%."
     assert ui_text.rule_text(rule, "Amharic") == "ክፍያው በየወሩ ከሚቀረው ገንዘብ 64% ይወስዳል፤ ገደቡ 50% ነው።"
+
+
+def test_category_problems_in_amharic():
+    assert ui_text.category_problem("'Car' is already a category.", "Amharic") == "«Car» ቀድሞውኑ ምድብ ነው።"
+    assert ui_text.category_problem("Keep the name short: up to 30 characters.", "Amharic") == "ስሙን ያሳጥሩት፦ እስከ 30 ፊደል።"
+    assert ui_text.category_problem("'Car' is used by 3 saved payment(s). Move them to another category first.",
+                                    "Amharic").startswith("«Car» በ3 ")
+    assert ui_text.category_problem("'Car' is already a category.", "English") == "'Car' is already a category."

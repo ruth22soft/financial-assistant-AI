@@ -88,6 +88,18 @@ def test_dashboard_tabs_and_budget_form(tmp_path, monkeypatch):
     limits = {b["category"]: b["monthly_limit"] for b in at.session_state.ledger.check_budgets()["budgets"]}
     assert limits["Education"] == 2500
 
+    # Add a category of your own: it shows up in the budget form straight away.
+    next(t for t in at.text_input if t.label == "New category").set_value("Church & Charity")
+    next(b for b in at.button if b.label == "Add").click().run()
+    assert not at.exception
+    assert "Church & Charity" in at.session_state.ledger.own_categories()
+    assert "Church & Charity" in next(s for s in at.selectbox if s.label == "Category").options[-2]
+    next(t for t in at.text_input if t.label == "New category").set_value("transport")
+    next(b for b in at.button if b.label == "Add").click().run()
+    assert any("already a category" in w.value for w in at.warning)
+    next(b for b in at.button if b.label == "Remove").click().run()
+    assert at.session_state.ledger.own_categories() == []
+
 
 def test_quick_question_chip_asks_the_agent(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "money.db")

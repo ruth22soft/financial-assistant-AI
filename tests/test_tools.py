@@ -136,3 +136,52 @@ def test_forget_removes_a_memory(ledger):
     assert ledger.memories() == {}
     with pytest.raises(ToolError):
         ledger.forget("merchant:Tomoca")
+
+
+# ---------------------------------------------------------------- the user's own categories
+def test_own_category_can_be_added_used_and_budgeted(ledger):
+    assert ledger.add_category("  church   &  charity ") == {"added_category": "church & charity"}
+    cats = ledger.categories()
+    assert cats[-1] == "Other" and "church & charity" in cats  # Other stays last
+    out = ledger.add_expense(500, "Church & Charity")           # any capitalisation works
+    assert out["category"] == "church & charity"
+    assert ledger.set_budget("CHURCH & CHARITY", 1000)["monthly_limit"] == 1000
+
+
+@pytest.mark.parametrize("name, problem", [
+    ("x", "at least 2 letters"), ("a" * 31, "up to 30"), ("Food, drinks", "letters, numbers"),
+    ("transport", "already a category"),
+])
+def test_bad_category_names_are_refused(ledger, name, problem):
+    with pytest.raises(ToolError, match=problem):
+        ledger.add_category(name)
+
+
+def test_own_category_limit(ledger):
+    for i in range(20):
+        ledger.add_category(f"Mine {i}")
+    with pytest.raises(ToolError, match="up to 20"):
+        ledger.add_category("One too many")
+
+
+def test_remove_only_unused_own_categories(ledger):
+    ledger.add_category("Car")
+    ledger.add_category("Gym")
+    ledger.set_budget("Gym", 800)
+    ledger.add_expense(1200, "Car")
+    with pytest.raises(ToolError, match="used by 1 saved payment"):
+        ledger.remove_category("Car")
+    with pytest.raises(ToolError, match="isn't one of your own"):
+        ledger.remove_category("Transport")
+    assert ledger.remove_category("gym") == {"removed_category": "Gym"}
+    assert "Gym" not in ledger.categories()
+    assert ledger.check_budgets()["budgets"] == []  # its budget went with it
+
+
+def test_unknown_category_still_refused_and_tool_list_follows_the_ledger(ledger):
+    with pytest.raises(ToolError, match="Unknown category"):
+        ledger.add_expense(100, "Car")
+    ledger.add_category("Car")
+    tools = {t["function"]["name"]: t["function"] for t in openai_tools(ledger.categories())}
+    assert "Car" in tools["add_expense"]["parameters"]["properties"]["category"]["enum"]
+    assert "Car" not in openai_tools()[0]["function"]["parameters"]["properties"]["category"]["enum"]

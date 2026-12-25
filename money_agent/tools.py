@@ -35,11 +35,26 @@ def _parse_date(value: str | None, today: date) -> date:
         raise ToolError(f"Date '{value}' must look like YYYY-MM-DD.") from exc
 
 
-def _check_category(value: str) -> str:
-    for c in CATEGORIES:
-        if value.strip().lower() == c.lower():
+def _check_category(value: str, allowed: list[str] = CATEGORIES) -> str:
+    for c in allowed:
+        if str(value).strip().lower() == c.lower():
             return c
-    raise ToolError(f"Unknown category '{value}'. Use one of: {', '.join(CATEGORIES)}.")
+    raise ToolError(f"Unknown category '{value}'. Use one of: {', '.join(allowed)}.")
+
+
+MAX_OWN_CATEGORIES = 20
+MAX_CATEGORY_LENGTH = 30
+
+
+def _clean_category_name(value: Any) -> str:
+    name = " ".join(str(value or "").split())
+    if len(name) < 2:
+        raise ToolError("Give the category a name of at least 2 letters.")
+    if len(name) > MAX_CATEGORY_LENGTH:
+        raise ToolError(f"Keep the name short: up to {MAX_CATEGORY_LENGTH} characters.")
+    if any(ch in name for ch in ',;"<>{}[]'):
+        raise ToolError("Use letters, numbers, spaces and & only.")
+    return name
 
 
 def _check_income_kind(value: str) -> str:
@@ -104,11 +119,47 @@ class Ledger:
     def today(self) -> date:
         return self._today()
 
+    # -- categories -------------------------------------------------------
+    def own_categories(self) -> list[str]:
+        """The categories the user added in the app, oldest first."""
+        return [r[0] for r in self.conn.execute("SELECT name FROM categories ORDER BY created_at, name")]
+
+    def categories(self) -> list[str]:
+        """Built-in categories, then the user's own, with Other kept last."""
+        built_in = [c for c in CATEGORIES if c != "Other"]
+        return built_in + self.own_categories() + ["Other"]
+
+    def add_category(self, name) -> dict:
+        name = _clean_category_name(name)
+        if any(name.lower() == c.lower() for c in self.categories()):
+            raise ToolError(f"'{name}' is already a category.")
+        if len(self.own_categories()) >= MAX_OWN_CATEGORIES:
+            raise ToolError(f"You can add up to {MAX_OWN_CATEGORIES} categories of your own.")
+        self.conn.execute("INSERT INTO categories (name) VALUES (?)", (name,))
+        self.conn.commit()
+        return {"added_category": name}
+
+    def remove_category(self, name) -> dict:
+        """Remove one of the user's own categories. Built-in ones stay, and so do categories still in use."""
+        match = next((c for c in self.own_categories() if c.lower() == str(name).strip().lower()), None)
+        if match is None:
+            raise ToolError(f"'{name}' isn't one of your own categories.")
+        used = self.conn.execute("SELECT COUNT(*) FROM expenses WHERE category = ?", (match,)).fetchone()[0]
+        if used:
+            raise ToolError(f"'{match}' is used by {used} saved payment(s). Move them to another category first.")
+        self.conn.execute("DELETE FROM budgets WHERE category = ?", (match,))
+        self.conn.execute("DELETE FROM categories WHERE name = ?", (match,))
+        self.conn.commit()
+        return {"removed_category": match}
+
+    def _category(self, value) -> str:
+        return _check_category(value, self.categories())
+
     # -- expenses ---------------------------------------------------------
     def add_expense(self, amount, category, spent_on=None, merchant=None, note=None, source="chat",
                     allow_duplicate=False) -> dict:
         amount = _check_amount(amount)
-        category = _check_category(category)
+        category = self._category(category)
         day = self._past_date(spent_on)
         if source not in ("chat", "receipt", "sms", "seed"):
             source = "chat"
@@ -129,7 +180,7 @@ class Ledger:
         if amount is not None:
             changes["amount"] = _check_amount(amount)
         if category is not None:
-            changes["category"] = _check_category(category)
+            changes["category"] = self._category(category)
         if merchant is not None:
             changes["merchant"] = merchant.strip() or None
         if note is not None:
@@ -158,7 +209,7 @@ class Ledger:
         args: list = []
         if category:
             sql += " WHERE category = ?"
-            args.append(_check_category(category))
+            args.append(self._category(category))
         sql += " ORDER BY spent_on DESC, id DESC LIMIT ?"
         args.append(limit)
         return {"expenses": [dict(r) for r in self.conn.execute(sql, args)]}
@@ -168,7 +219,7 @@ class Ledger:
         where, args = "spent_on BETWEEN ? AND ?", [start.isoformat(), end.isoformat()]
         if category:
             where += " AND category = ?"
-            args.append(_check_category(category))
+            args.append(self._category(category))
         by_cat = self.conn.execute(
             f"SELECT category, SUM(amount) AS total, COUNT(*) AS n FROM expenses WHERE {where} "
             "GROUP BY category ORDER BY total DESC", args).fetchall()
@@ -256,7 +307,7 @@ class Ledger:
 
     # -- budgets ----------------------------------------------------------
     def set_budget(self, category, monthly_limit) -> dict:
-        category = _check_category(category)
+        category = self._category(category)
         limit = _check_amount(monthly_limit)
         self.conn.execute(
             "INSERT INTO budgets (category, monthly_limit) VALUES (?, ?) "
@@ -276,7 +327,7 @@ class Ledger:
         }
 
     def forecast_month(self, category=None) -> dict:
-        cat = _check_category(category) if category else None
+        cat = self._category(category) if category else None
         start, end = _month_bounds(self.today)
         where, args = "spent_on BETWEEN ? AND ?", [start.isoformat(), self.today.isoformat()]
         if cat:
@@ -665,13 +716,18 @@ def _portable(schema: dict) -> dict:
     return out
 
 
-def openai_tools() -> list[dict]:
-    """The tool list in the OpenAI-compatible format that Gemini and Ollama understand."""
+def openai_tools(categories: list[str] | None = None) -> list[dict]:
+    """The tool list in the OpenAI-compatible format that Gemini and Ollama understand.
+
+    Pass the ledger's categories so the ones the user added are allowed too.
+    """
     tools = []
     for t in TOOLS:
         fn = {"name": t["name"], "description": t["description"]}
         if t["input_schema"]["properties"]:  # tools without inputs leave "parameters" out
             fn["parameters"] = _portable(t["input_schema"])
+            if categories and "category" in fn["parameters"]["properties"]:
+                fn["parameters"]["properties"]["category"] = {"type": "string", "enum": list(categories)}
         tools.append({"type": "function", "function": fn})
     return tools
 

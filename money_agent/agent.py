@@ -18,7 +18,7 @@ from typing import Any, Callable
 from openai import OpenAI
 
 from . import branding, config, knowledge
-from .config import CATEGORIES, MAX_AGENT_STEPS, MAX_HISTORY_TURNS
+from .config import MAX_AGENT_STEPS, MAX_HISTORY_TURNS
 from .privacy import looks_like_bank_sms, mask_account_numbers
 from .tools import NEEDS_APPROVAL, NEEDS_APPROVAL_FROM_OUTSIDE_TEXT, Ledger, openai_tools, preview_tool, run_tool
 
@@ -59,7 +59,7 @@ def build_system_prompt(ledger: Ledger) -> str:
     memory_text = "\n".join(f"- {k}: {v}" for k, v in memory.items()) or "- nothing yet"
     return SYSTEM_PROMPT.format(
         intro=branding.prompt_intro(branding.current()),
-        categories=", ".join(CATEGORIES),
+        categories=", ".join(ledger.categories()),
         today=ledger.today.strftime("%A, %d %B %Y"),
         memory=memory_text,
     )
@@ -117,7 +117,7 @@ class MoneyAgent:
         self.model = model or config.MODEL
         self.on_tool_call = on_tool_call
         self.system = build_system_prompt(ledger)
-        self.tools = openai_tools()
+        self.tools = openai_tools(ledger.categories())
         self.messages: list[dict] = []  # the conversation, without the system prompt
         self.pending: list[dict] = []   # actions waiting for the user's approval
         self._notes: list[str] = []     # what happened to them, told to the model next turn
@@ -201,8 +201,9 @@ class MoneyAgent:
         if self.pending:  # the user moved on without approving: treat it as a no
             self.resolve_pending(approved=False)
         self._trim_history()
-        # Rebuilt every turn, so the date and anything remembered since are up to date.
+        # Rebuilt every turn, so the date, anything remembered and any category added since are up to date.
         self.system = build_system_prompt(self.ledger)
+        self.tools = openai_tools(self.ledger.categories())
         if self._notes:
             user_content = _prepend_text(" ".join(self._notes), user_content)
             self._notes = []

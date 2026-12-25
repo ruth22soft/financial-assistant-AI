@@ -30,7 +30,7 @@ from money_agent import agent as agent_module  # noqa: E402
 from money_agent.agent import LANGUAGE_KEY, MoneyAgent
 from money_agent.errors import friendly_error, missing_key_message  # noqa: E402
 from money_agent.seed import seed  # noqa: E402
-from money_agent.tools import Ledger  # noqa: E402
+from money_agent.tools import Ledger, ToolError  # noqa: E402
 
 from money_agent import branding, ui_text  # noqa: E402
 
@@ -85,7 +85,7 @@ CATEGORY_EMOJI = {
 
 
 def with_emoji(category: str) -> str:
-    return f"{CATEGORY_EMOJI.get(category, '📦')} {cat_name(category)}"
+    return f"{CATEGORY_EMOJI.get(category, '🏷️')} {cat_name(category)}"
 
 st.markdown("""
 <style>
@@ -904,7 +904,7 @@ def render_budgets(ledger: Ledger, budgets: dict) -> None:
     with st.form("budget_form", border=True):
         st.markdown("**:material/edit: " + tr("Set or change a budget") + "**")
         cat_col, amount_col = st.columns([3, 2])
-        category = cat_col.selectbox(tr("Category"), config.CATEGORIES, format_func=with_emoji)
+        category = cat_col.selectbox(tr("Category"), ledger.categories(), format_func=with_emoji)
         limit = amount_col.number_input(tr("Monthly limit (birr)"), min_value=0, step=100, value=None,
                                         placeholder=tr("e.g. 3,000"))
         if st.form_submit_button(tr("Save budget"), type="primary"):
@@ -915,6 +915,36 @@ def render_budgets(ledger: Ledger, budgets: dict) -> None:
                 st.rerun()
             else:
                 st.warning(tr("Enter a monthly limit above 0."))
+    render_own_categories(ledger)
+
+
+def render_own_categories(ledger: Ledger) -> None:
+    """Let people add the kinds of spending that matter to them (church, school fees, a car ...)."""
+    own = ledger.own_categories()
+    with st.expander(":material/sell: " + tr("Your own categories"), expanded=False):
+        st.caption(tr("Add a category the list doesn't have. The assistant will use it straight away."))
+        with st.form("category_form", border=False, clear_on_submit=True):
+            name_col, button_col = st.columns([3, 1], vertical_alignment="bottom")
+            name = name_col.text_input(tr("New category"), placeholder=tr("e.g. Church & Charity"), max_chars=30)
+            if button_col.form_submit_button(tr("Add"), type="primary", use_container_width=True):
+                try:
+                    added = ledger.add_category(name)["added_category"]
+                    st.toast(tr("Added {category}", category=added), icon=":material/check:")
+                    st.rerun()
+                except ToolError as exc:
+                    st.warning(ui_text.category_problem(str(exc), st.session_state.get("lang", "English")))
+        if not own:
+            st.caption(tr("You haven't added any yet."))
+        for i, category in enumerate(own):
+            text, button = st.columns([5, 2], vertical_alignment="center")
+            text.markdown(with_emoji(category))
+            if button.button(tr("Remove"), key=f"remove_cat_{i}"):
+                try:
+                    ledger.remove_category(category)
+                    st.toast(tr("Removed {category}", category=category), icon=":material/check:")
+                    st.rerun()
+                except ToolError as exc:
+                    st.warning(ui_text.category_problem(str(exc), st.session_state.get("lang", "English")))
 
 
 def render_transactions(ledger: Ledger) -> None:
@@ -922,7 +952,7 @@ def render_transactions(ledger: Ledger) -> None:
     key = lang_key("tx_period")
     choice = period_col.selectbox(tr("Period"), list(PERIODS), index=None if key in st.session_state else 1,
                                   key=key, format_func=tr) or "This month"
-    cats = cat_col.multiselect(tr("Categories"), config.CATEGORIES, key=lang_key("tx_cats"), format_func=with_emoji,
+    cats = cat_col.multiselect(tr("Categories"), ledger.categories(), key=lang_key("tx_cats"), format_func=with_emoji,
                                placeholder=tr("All categories"))
     search = st.text_input(tr("Search"), key="tx_search", placeholder=tr("Search a shop or note, e.g. Tomoca"),
                            label_visibility="collapsed")

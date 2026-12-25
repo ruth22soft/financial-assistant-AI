@@ -27,6 +27,7 @@ Built as the live demo for the webinar **"Building an Agentic AI Financial Assis
 - **A friendly dashboard:** a one-line summary of the month, money in / spent / left / month-end forecast compared with last month, insight cards (top everyday category, favourite place, largest purchase), interactive charts with hover details, budgets you can change in one click, and a searchable transaction list you can download as CSV.
 - **English or Amharic:** one switch at the top of the page (**English | አማርኛ**) changes every button, card, chart and table, and the evening check-in and Sunday summary too, also on Telegram. Your data keeps the same categories underneath, so switching loses nothing. All the Amharic text is in one file, [`money_agent/ui_text.py`](money_agent/ui_text.py), so it is easy to improve.
 - **Quick questions:** tap a suggestion under the chat ("Where did my money go this month?", "How does an equb work?") to try the agent without typing.
+- **Your own categories:** twelve come built in (Food & Drinks, Transport, Rent & Utilities ...). Add your own, such as *Church & Charity* or *School fees*, under **Budgets → Your own categories**. The assistant can use a new category from the next message, in the chat and on Telegram, and you can give it a budget like any other.
 - **Watches budgets:** each category is marked *on track*, *getting close* (80% used or on pace to go over) or *over budget*, with a month-end forecast.
 - **Learns from corrections:** say "It was a work lunch" and it fixes the record and remembers the rule for that restaurant.
 - **Messages you first:** on Telegram it sends a daily budget check and a Sunday summary without being asked, and you can chat with it, forward SMS or send receipt photos from your phone.
@@ -241,7 +242,7 @@ money_agent/
   privacy.py           masks account and card numbers
   errors.py            plain-language error messages
   seed.py              sample data for demos
-  config.py            AI provider, model, categories, alert rules
+  config.py            AI provider, model, built-in categories, alert rules
   credit.py            loan readiness: affordability rules, scorecard, explanation, what-ifs
   credit_scorecard.json  the trained points table (written by ml/train_credit_model.py)
   telegram_bot.py      Telegram: chat from your phone, proactive messages, Approve buttons, /off and /on
@@ -254,7 +255,7 @@ scripts/               install-bot-service.sh: keep the Telegram bot running in 
 knowledge/             the guide library the agent searches (plain Markdown: add a file to teach it more)
 ml/                    the credit dataset and the training script
 evals/                 the labelled examples (cases.json) and the latest results
-tests/                 127 tests; a fake AI client means no key or internet is needed
+tests/                 137 tests; a fake AI client means no key or internet is needed
 sample_data/           a sample receipt photo and bank SMS
 docs/                  screenshot and the loan model card
 ```

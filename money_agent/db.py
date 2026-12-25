@@ -1,4 +1,4 @@
-"""SQLite storage: expenses, income, monthly budgets, and the agent's long-term memory."""
+"""SQLite storage: expenses, income, monthly budgets, your own categories, and the agent's long-term memory."""
 import sqlite3
 from pathlib import Path
 
@@ -31,6 +31,12 @@ CREATE INDEX IF NOT EXISTS idx_income_date ON income (received_on);
 CREATE TABLE IF NOT EXISTS budgets (
     category      TEXT PRIMARY KEY,
     monthly_limit REAL NOT NULL CHECK (monthly_limit > 0)
+);
+
+-- Categories the user added in the app, on top of the built-in ones in config.CATEGORIES.
+CREATE TABLE IF NOT EXISTS categories (
+    name       TEXT PRIMARY KEY COLLATE NOCASE,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS memory (

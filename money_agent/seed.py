@@ -50,7 +50,7 @@ def _expenses_for(day: date, rng: random.Random):
 def seed(ledger: Ledger, days: int = 45, reset: bool = False) -> int:
     conn = ledger.conn
     if reset:
-        conn.executescript("DELETE FROM expenses; DELETE FROM income; DELETE FROM budgets; DELETE FROM memory;")
+        conn.executescript("DELETE FROM expenses; DELETE FROM income; DELETE FROM budgets; DELETE FROM memory; DELETE FROM categories;")
     rng = random.Random(42)
     today = ledger.today
     count = 0

@@ -63,6 +63,16 @@ AMHARIC: dict[str, str] = {
     "Nothing yet. If you correct me (\"That was a work lunch\"), I'll remember it for next time.":
         "እስካሁን ምንም የለም። ካረሙኝ (\"ያ የሥራ ምሳ ነበር\")፣ ለሚቀጥለው ጊዜ አስታውሰዋለሁ።",
     "Forget": "እርሳ",
+    "Your own categories": "የራስዎ ምድቦች",
+    "Add a category the list doesn't have. The assistant will use it straight away.":
+        "ዝርዝሩ ውስጥ የሌለ ምድብ ያክሉ። ረዳቱ ወዲያውኑ ይጠቀምበታል።",
+    "New category": "አዲስ ምድብ",
+    "e.g. Church & Charity": "ለምሳሌ ቤተ ክርስቲያንና ምጽዋት",
+    "Add": "አክል",
+    "Added {category}": "{category} ታክሏል",
+    "You haven't added any yet.": "እስካሁን ምንም አላከሉም።",
+    "Remove": "አስወግድ",
+    "Removed {category}": "{category} ተወግዷል",
     "Try with example money": "በምሳሌ ገንዘብ ይሞክሩ",
     "Fills the app with about six weeks of made-up spending, a monthly salary and budgets. "
     "It replaces what's there now.":
@@ -386,3 +396,26 @@ def rule_text(rule: str, lang: str) -> str:
     if m:
         return f"ክፍያው በየወሩ ከሚቀረው ገንዘብ {m[1]}% ይወስዳል፤ ገደቡ {m[2]}% ነው።"
     return rule
+
+
+# Why a new category couldn't be added or removed (tools.Ledger.add_category / remove_category).
+_CATEGORY_PROBLEMS_AM = [
+    (r"Give the category a name of at least 2 letters\.", "ምድቡን ቢያንስ 2 ፊደል ያለው ስም ይስጡት።"),
+    (r"Keep the name short: up to (\d+) characters\.", "ስሙን ያሳጥሩት፦ እስከ {0} ፊደል።"),
+    (r"Use letters, numbers, spaces and & only\.", "ፊደሎችን፣ ቁጥሮችን፣ ክፍተትና & ብቻ ይጠቀሙ።"),
+    (r"'(.+)' is already a category\.", "«{0}» ቀድሞውኑ ምድብ ነው።"),
+    (r"You can add up to (\d+) categories of your own\.", "የራስዎን ምድቦች እስከ {0} ድረስ ማከል ይችላሉ።"),
+    (r"'(.+)' is used by (\d+) saved payment\(s\)\. Move them to another category first\.",
+     "«{0}» በ{1} የተመዘገቡ ክፍያዎች ላይ ተጠቅሟል። መጀመሪያ ወደ ሌላ ምድብ ያዛውሯቸው።"),
+]
+
+
+def category_problem(message: str, lang: str) -> str:
+    """The reason a category change was refused, in Amharic when chosen."""
+    if lang != "Amharic":
+        return message
+    for pattern, am in _CATEGORY_PROBLEMS_AM:
+        m = re.fullmatch(pattern, message)
+        if m:
+            return am.format(*m.groups())
+    return message

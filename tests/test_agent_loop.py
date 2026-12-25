@@ -306,3 +306,20 @@ def test_instructions_keep_advice_to_the_guides():
     from money_agent.agent import SYSTEM_PROMPT
     assert "Advice comes only from your guide library" in SYSTEM_PROMPT
     assert "isn't in your money guides yet" in SYSTEM_PROMPT
+
+
+def test_a_category_added_in_the_app_reaches_the_model_next_turn():
+    agent, ledger, client, seen = make_agent([
+        completion(content="Hi"),
+        completion(tool_calls=[call("c1", "add_expense", {"amount": 300, "category": "Church & Charity"})]),
+        completion(content="Saved."),
+    ])
+    agent.ask("Hello")
+    ledger.add_category("Church & Charity")  # added from the web page between two messages
+    agent.ask("Gave 300 at church")
+    later = client.calls[1]
+    assert "Church & Charity" in later["messages"][0]["content"]  # the system prompt lists it
+    add = next(t for t in later["tools"] if t["function"]["name"] == "add_expense")
+    assert "Church & Charity" in add["function"]["parameters"]["properties"]["category"]["enum"]
+    assert seen == [("add_expense", False)]
+    assert ledger.get_spending("today", "Church & Charity")["total"] == 300
