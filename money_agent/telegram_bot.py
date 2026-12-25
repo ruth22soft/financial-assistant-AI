@@ -18,7 +18,7 @@ from typing import Any, Callable
 
 import openai
 
-from . import branding, config
+from . import branding, config, db
 from .agent import LANGUAGE_KEY, MoneyAgent
 
 REMINDERS_KEY = "preference:reminders"  # "off" stops the scheduled messages; anything else means on
@@ -211,6 +211,13 @@ class TelegramBot:
             self._mark_sent(name)
             self._reply(job)
 
+    def backup_once_a_day(self) -> None:
+        """The bot runs for days, so it also keeps the daily copy of the database (data/backups/)."""
+        try:
+            db.daily_backup(self.agent.ledger.conn, config.DB_PATH.parent / "backups", self.agent.ledger.today)
+        except Exception as exc:  # a failed copy must never stop the bot
+            print(f"Backup failed: {exc}")
+
     def run_forever(self) -> None:
         print(f"Telegram bot running. Daily check at {config.DAILY_CHECK_AT}, weekly summary Sundays at "
               f"{config.WEEKLY_SUMMARY_AT} ({config.TIMEZONE}). Press Ctrl+C to stop.")
@@ -218,6 +225,7 @@ class TelegramBot:
         # the date each message was last sent is kept on disk, so nothing is sent twice.
         while True:
             try:
+                self.backup_once_a_day()
                 self.run_schedule()
                 self.poll_once()
             except KeyboardInterrupt:

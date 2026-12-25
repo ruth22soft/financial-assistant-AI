@@ -273,6 +273,10 @@ AMHARIC: dict[str, str] = {
     "From": "ከማን",
     "Type": "ዓይነት",
     "💬 Chat": "💬 ቻት",
+    "📱 Telegram": "📱 ቴሌግራም",
+    "This replaces all {n} of your own records with made-up ones. A copy is saved first in data/backups.":
+        "ይህ ያስገቧቸውን {n} መዝገቦች በሙሉ በምናባዊ ይተካል። መጀመሪያ ቅጂ በ data/backups ውስጥ ይቀመጣል።",
+    "Replace": "ተካ",
     "✉️ Bank SMS": "✉️ የባንክ መልዕክት",
     "🧾 Receipt": "🧾 ደረሰኝ",
     "🧪 Example": "🧪 ምሳሌ",

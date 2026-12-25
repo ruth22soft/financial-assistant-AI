@@ -258,3 +258,28 @@ def test_bank_message_box_adds_on_the_first_click_and_empties(tmp_path, monkeypa
     assert at.session_state.chat[0]["text"] == "Here's a message from my bank"
     assert at.session_state.chat[1]["text"] == "Saved."
     assert at.sidebar.text_area(key="sms_1").value == ""  # emptied, so it isn't added twice
+
+
+def test_example_money_asks_before_replacing_your_own_records(tmp_path, monkeypatch):
+    from money_agent import db
+    from money_agent.tools import Ledger
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "money.db")
+    mine = Ledger(db.connect(tmp_path / "money.db"))
+    mine.add_expense(600, "Shopping", note="Bracelet")
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    assert [p.name for p in (tmp_path / "backups").iterdir()][0].startswith("money-")  # today's copy
+
+    example = lambda: next(b for b in at.sidebar.button if b.label == "Try with example money")
+    example().click().run()
+    assert any("all 1 of your own records" in w.value for w in at.sidebar.warning)
+    next(b for b in at.sidebar.button if b.label == "Cancel").click().run()
+    assert at.session_state.ledger.real_record_count() == 1 and not at.sidebar.warning
+
+    example().click().run()
+    next(b for b in at.sidebar.button if b.label == "Replace").click().run()
+    assert not at.exception
+    assert at.session_state.ledger.real_record_count() == 0          # example money now
+    copies = list((tmp_path / "backups").glob("*-before-example.db"))
+    assert len(copies) == 1
+    import sqlite3
+    assert sqlite3.connect(copies[0]).execute("SELECT note FROM expenses").fetchall() == [("Bracelet",)]

@@ -114,6 +114,7 @@ class Ledger:
         self.conn = conn
         self._today = today
         self.knowledge: KnowledgeBase | None = None  # the guide library (RAG), made on first search
+        self.channel: str | None = None  # "telegram" in the bot, so its typed entries are labelled Telegram
 
     @property
     def today(self) -> date:
@@ -152,6 +153,11 @@ class Ledger:
         self.conn.commit()
         return {"removed_category": match}
 
+    def real_record_count(self) -> int:
+        """Expenses and income the user added (not the example money)."""
+        return sum(self.conn.execute(f"SELECT COUNT(*) FROM {table} WHERE source != 'seed'").fetchone()[0]
+                   for table in ("expenses", "income"))
+
     def _category(self, value) -> str:
         return _check_category(value, self.categories())
 
@@ -163,6 +169,8 @@ class Ledger:
         day = self._past_date(spent_on)
         if source not in ("chat", "receipt", "sms", "seed"):
             source = "chat"
+        if source == "chat" and self.channel:
+            source = self.channel
         if not allow_duplicate:
             self._refuse_duplicate(amount, day, merchant)
         cur = self.conn.execute(
@@ -242,6 +250,8 @@ class Ledger:
         day = self._past_date(received_on)
         if source not in ("chat", "sms", "seed"):
             source = "chat"
+        if source == "chat" and self.channel:
+            source = self.channel
         if not allow_duplicate:
             # Income is rare, so the same amount on the same day is almost always the same deposit twice.
             row = self.conn.execute("SELECT id, amount, received_on FROM income WHERE received_on = ? AND amount = ?",

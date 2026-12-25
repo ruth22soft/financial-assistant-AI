@@ -194,6 +194,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "telegram":
         from .telegram_bot import TelegramBot
+        ledger.channel = "telegram"  # what you type to the bot is labelled Telegram in the app's history
         if not config.TELEGRAM_CHAT_ID:
             print("No TELEGRAM_CHAT_ID yet: send your bot any message and it will reply with your chat id.")
         TelegramBot(agent, config.TELEGRAM_CHAT_ID,

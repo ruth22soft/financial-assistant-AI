@@ -170,3 +170,12 @@ def test_a_restart_neither_repeats_nor_forgets_the_evening_check(monkeypatch, tm
     again = TelegramBot(bot.agent, str(ME), api=bot.api, now=lambda: late, state_path=state)  # a restart
     again.run_schedule()
     assert len(bot.agent.client.calls) == 1                 # not sent a second time
+
+
+def test_bot_keeps_a_daily_copy_of_the_database(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "money.db")
+    bot, ledger, sent = make_bot([])
+    ledger.add_expense(300, "Transport")
+    bot.backup_once_a_day()
+    bot.backup_once_a_day()
+    assert [p.name for p in (tmp_path / "backups").iterdir()] == ["money-2026-11-18.db"]

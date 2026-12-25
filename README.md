@@ -227,6 +227,8 @@ The page shows the partner's name, logo, colours and tagline, the assistant intr
 
 There is nothing to configure. The first time the app or the bot runs, it creates a SQLite database file at `data/money.db` (one file, no database server). The web app on your computer, the terminal chat and the Telegram bot all use that same file, which is why a taxi sent on Telegram shows up in the web app. The open page checks every 3 seconds whether another program (the bot) changed the file, and redraws within a few seconds when it did, so there is no need to reload. The live site on Streamlit Cloud can't see your laptop's file, so for Telegram plus web together, run both on the same computer. `data/` is in `.gitignore`, so it never goes to GitHub. To keep it elsewhere, set `MONEY_AGENT_DB=/path/to/file.db`. In public demo mode (`MONEY_AGENT_DEMO=true`, used on Streamlit Cloud) nothing is written to disk: each visitor gets a private in-memory copy that disappears when they close the tab.
 
+**Backups:** every day the web app or the bot saves a copy of the database in `data/backups/` (`money-2026-12-25.db` and so on; the last 14 are kept). **Try with example money** replaces all your records, so if you have added any yourself it asks first and saves a copy (`money-...-before-example.db`) before replacing them. To go back to a copy, stop the app and the bot and copy it over `data/money.db`. In the app's History tab, the *Added from* column shows where each entry came from: Chat, Telegram, Receipt, Bank SMS or Example.
+
 **Moving to a new laptop:** your records are not on GitHub, so copy them by hand (for example on a USB stick). After cloning the repo and installing it on the new laptop, put these files in the same places:
 
 | File | Copy it? |
@@ -235,6 +237,7 @@ There is nothing to configure. The first time the app or the bot runs, it create
 | `.env` | Yes: your Gemini key, Telegram bot token and chat id. Keep it private |
 | `data/knowledge_index.json` | Optional: rebuilt automatically, copying it saves a few AI calls |
 | `data/telegram_state.json` | Optional: stops the bot re-sending today's check |
+| `data/backups/` | Optional: the daily copies |
 
 ## Why plain Python and not LangChain
 
@@ -289,7 +292,7 @@ scripts/               install-bot-service.sh: keep the Telegram bot running in 
 knowledge/             the guide library the agent searches (plain Markdown: add a file to teach it more)
 ml/                    the credit dataset and the training script
 evals/                 the labelled examples (cases.json) and the latest results
-tests/                 138 tests; a fake AI client means no key or internet is needed
+tests/                 144 tests; a fake AI client means no key or internet is needed
 sample_data/           a sample receipt photo and bank SMS
 docs/                  screenshot and the loan model card
 ```

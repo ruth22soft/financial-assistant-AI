@@ -226,6 +226,10 @@ def init_state() -> None:
             seed(ss.ledger)
         else:
             ss.ledger = Ledger(db.connect(config.DB_PATH, check_same_thread=False))
+            try:
+                db.daily_backup(ss.ledger.conn, BACKUP_FOLDER, ss.ledger.today)  # one copy a day, last 14 kept
+            except Exception:  # a failed copy must never stop the page
+                pass
         ss.ai_requests = 0
         ss.chat = []        # what the page shows: {"role", "text", "actions", "image"}
         ss.agent = None     # created on first use, so the page works without a key
@@ -380,14 +384,29 @@ def render_language_switch() -> None:
                             help=tr("Changes this page, the check-ins and the Sunday summary (also on Telegram)."))
 
 
+BACKUP_FOLDER = config.DB_PATH.parent / "backups"
+
+
 def load_example() -> None:
     """Fill the app with six weeks of made-up money, so people can see how it works."""
     ss = st.session_state
+    ss.pop("confirm_example", None)
+    if not config.DEMO_MODE:  # your own records: keep a copy before they are replaced
+        db.backup_before(ss.ledger.conn, BACKUP_FOLDER, "example")
     kept = {k: v for k, v in ss.ledger.memories().items() if k.startswith("preference:")}  # language, reminders
     seed(ss.ledger, reset=True)
     for key, value in kept.items():
         ss.ledger.remember(key, value)
     ss.chat, ss.agent, ss.last_loan = [], None, None
+
+
+def ask_before_example() -> None:
+    """Example money replaces everything. If there are records you added yourself, ask first."""
+    ss = st.session_state
+    if config.DEMO_MODE or ss.ledger.real_record_count() == 0:
+        load_example()
+    else:
+        ss.confirm_example = True
 
 
 def render_sidebar() -> None:
@@ -432,9 +451,15 @@ def render_sidebar() -> None:
 
         st.divider()
         st.button(tr("Try with example money"), width="stretch", icon=":material/auto_awesome:",
-                  on_click=load_example, key="example_from_sidebar",
+                  on_click=ask_before_example, key="example_from_sidebar",
                   help=tr("Fills the app with about six weeks of made-up spending, a monthly salary and budgets. "
                           "It replaces what's there now."))
+        if ss.get("confirm_example"):
+            st.warning(tr("This replaces all {n} of your own records with made-up ones. A copy is saved first "
+                          "in data/backups.", n=ss.ledger.real_record_count()))
+            yes, no = st.columns(2)
+            yes.button(tr("Replace"), type="primary", width="stretch", on_click=load_example, key="example_yes")
+            no.button(tr("Cancel"), width="stretch", key="example_no", on_click=lambda: ss.pop("confirm_example", None))
         if config.PROVIDER == "gemini":
             render_key_box()
         st.caption(":material/lock: " + tr("Your account numbers are hidden before anything is sent to the AI, "
@@ -685,7 +710,8 @@ def render_loan_check(loan: dict) -> None:
 
 
 SERIES = "#257de0"  # one blue for every spending chart: one series, so no legend is needed
-SOURCES = {"chat": "💬 Chat", "sms": "✉️ Bank SMS", "receipt": "🧾 Receipt", "seed": "🧪 Example"}
+SOURCES = {"chat": "💬 Chat", "telegram": "📱 Telegram", "sms": "✉️ Bank SMS", "receipt": "🧾 Receipt",
+           "seed": "🧪 Example"}
 PERIODS = {"This week": "this_week", "This month": "this_month", "Last month": "last_month",
            "Last 30 days": "last_30_days"}
 
