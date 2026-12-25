@@ -163,6 +163,31 @@ Would rather not keep the bot running? Send just the checks from `cron` (Linux/m
 0 18 * * 0  cd /path/to/financial-assistant-AI && .venv/bin/python -m money_agent weekly-summary --telegram
 ```
 
+### Every day: start the bot and the web app
+
+The bot and the web app are **two separate programs**. Opening the web page does not start the bot: the bot has to keep running even when no page is open (for the 20:00 check and the Sunday summary), and the page reruns its code on every click, which would start extra copies. Both use the same file, `data/money.db`, so a message sent to the bot shows up on the page within a few seconds.
+
+Open two terminals in the project folder and run one command in each:
+
+```bash
+.venv/bin/python -m money_agent telegram                        # terminal 1: the Telegram bot
+.venv/bin/streamlit run app.py --server.address localhost       # terminal 2: the web app
+```
+
+Then open **http://localhost:8501**. Leave both terminals open; closing one stops that program (so does restarting the laptop).
+
+**Or let the bot start by itself** whenever the laptop starts (Linux). Run this once:
+
+```bash
+bash scripts/install-bot-service.sh            # install: the bot now runs in the background and restarts itself
+systemctl --user status money-assistant-bot    # check it is running
+bash scripts/install-bot-service.sh remove     # undo
+```
+
+After that, only the web app needs starting by hand. Don't also run the bot in a terminal: two copies clash, because Telegram lets only one receive your messages.
+
+The live site on Streamlit Cloud never shows Telegram entries: it gives each visitor their own example money. For the bot and the page together, use the local address above.
+
 ## Deploy it free on Streamlit Community Cloud
 
 1. Sign in at [share.streamlit.io](https://share.streamlit.io) with GitHub and click **Create app**.
@@ -201,6 +226,15 @@ The page shows the partner's name, logo, colours and tagline, the assistant intr
 ## Where your data lives
 
 There is nothing to configure. The first time the app or the bot runs, it creates a SQLite database file at `data/money.db` (one file, no database server). The web app on your computer, the terminal chat and the Telegram bot all use that same file, which is why a taxi sent on Telegram shows up in the web app. The open page checks every 3 seconds whether another program (the bot) changed the file, and redraws within a few seconds when it did, so there is no need to reload. The live site on Streamlit Cloud can't see your laptop's file, so for Telegram plus web together, run both on the same computer. `data/` is in `.gitignore`, so it never goes to GitHub. To keep it elsewhere, set `MONEY_AGENT_DB=/path/to/file.db`. In public demo mode (`MONEY_AGENT_DEMO=true`, used on Streamlit Cloud) nothing is written to disk: each visitor gets a private in-memory copy that disappears when they close the tab.
+
+**Moving to a new laptop:** your records are not on GitHub, so copy them by hand (for example on a USB stick). After cloning the repo and installing it on the new laptop, put these files in the same places:
+
+| File | Copy it? |
+|---|---|
+| `data/money.db` | Yes: all your expenses, income, budgets, your own categories and learned rules |
+| `.env` | Yes: your Gemini key, Telegram bot token and chat id. Keep it private |
+| `data/knowledge_index.json` | Optional: rebuilt automatically, copying it saves a few AI calls |
+| `data/telegram_state.json` | Optional: stops the bot re-sending today's check |
 
 ## Why plain Python and not LangChain
 
