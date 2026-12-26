@@ -4,6 +4,7 @@
 
 **Website:** https://ruth22soft-financial-assistant-ai-app-de5a4e.streamlit.app/
 **Telegram bot:** your bot (send it `/help`)
+**Presenter deck:** [Live_Demo_Presenter_Guide.pptx](Live_Demo_Presenter_Guide.pptx): this page as 10 slides, for your second screen. It isn't meant to be shared on Zoom.
 
 ## The hour before
 
