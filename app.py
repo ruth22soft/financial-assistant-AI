@@ -9,6 +9,7 @@ import hmac
 import html
 import json
 import os
+import time
 from datetime import date, timedelta
 
 import altair as alt
@@ -405,10 +406,18 @@ def render_language_switch() -> None:
 BACKUP_FOLDER = config.DB_PATH.parent / "backups"
 
 
+def example_allowed() -> bool:
+    """Example money replaces every record. Never allowed on the online database (Neon): it holds the owner's
+    real records, shared with the Telegram bot, and a backup on Streamlit Cloud's disk would be lost."""
+    return is_demo() or not config.DATABASE_URL
+
+
 def load_example() -> None:
     """Fill the app with six weeks of made-up money, so people can see how it works."""
     ss = st.session_state
     ss.pop("confirm_example", None)
+    if not example_allowed():
+        return
     if not is_demo():  # your own records: keep a copy before they are replaced
         db.backup_before(ss.ledger.conn, BACKUP_FOLDER, "example")
     kept = {k: v for k, v in ss.ledger.memories().items() if k.startswith("preference:")}  # language, reminders
@@ -419,6 +428,20 @@ def load_example() -> None:
 
 
 MAX_PASSWORD_TRIES = 5
+LOCKOUT_SECONDS = 15 * 60
+
+
+@st.cache_resource
+def _failed_sign_ins() -> list[float]:
+    """Times of recent wrong passwords, shared by every visitor of this server (a page reload doesn't reset it)."""
+    return []
+
+
+def sign_in_locked() -> bool:
+    fails = _failed_sign_ins()
+    cutoff = time.time() - LOCKOUT_SECONDS
+    fails[:] = [t for t in fails if t > cutoff]
+    return len(fails) >= MAX_PASSWORD_TRIES
 
 
 def switch_records(owner: bool) -> None:
@@ -443,12 +466,12 @@ def render_owner_box() -> None:
         with st.form("owner_form", border=False, clear_on_submit=True):
             password = st.text_input(tr("Password"), type="password")
             if st.form_submit_button(tr("Open my records"), width="stretch"):
-                if ss.get("owner_tries", 0) >= MAX_PASSWORD_TRIES:
+                if sign_in_locked():
                     st.error(tr("Too many tries. Close the page and try again later."))
                 elif hmac.compare_digest(password.encode(), config.OWNER_PASSWORD.encode()):
                     switch_records(owner=True)
                 else:
-                    ss.owner_tries = ss.get("owner_tries", 0) + 1
+                    _failed_sign_ins().append(time.time())
                     st.error(tr("That password isn't right."))
 
 
@@ -502,11 +525,12 @@ def render_sidebar() -> None:
         render_memory()
 
         st.divider()
-        st.button(tr("Try with example money"), width="stretch", icon=":material/auto_awesome:",
-                  on_click=ask_before_example, key="example_from_sidebar",
-                  help=tr("Fills the app with about six weeks of made-up spending, a monthly salary and budgets. "
-                          "It replaces what's there now."))
-        if ss.get("confirm_example"):
+        if example_allowed():
+            st.button(tr("Try with example money"), width="stretch", icon=":material/auto_awesome:",
+                      on_click=ask_before_example, key="example_from_sidebar",
+                      help=tr("Fills the app with about six weeks of made-up spending, a monthly salary and budgets. "
+                              "It replaces what's there now."))
+        if ss.get("confirm_example") and example_allowed():
             st.warning(tr("This replaces all {n} of your own records with made-up ones. A copy is saved first "
                           "in data/backups.", n=ss.ledger.real_record_count()))
             yes, no = st.columns(2)
@@ -1088,9 +1112,10 @@ def render_getting_started() -> None:
                 f'<span>{tr("Nothing here yet. Here\'s how it works:")}</span>' + "".join(
                     f'<div class="start-step"><div class="start-num">{i}</div><div><b>{t}</b><span>{d}</span></div></div>'
                     for i, (t, d) in enumerate(steps, 1)) + "</div>", unsafe_allow_html=True)
-    st.write("")
-    st.button(tr("Just looking? See it with example money"), type="primary", icon=":material/auto_awesome:",
-              on_click=load_example, width="stretch", key="example_from_start")
+    if example_allowed():
+        st.write("")
+        st.button(tr("Just looking? See it with example money"), type="primary", icon=":material/auto_awesome:",
+                  on_click=load_example, width="stretch", key="example_from_start")
 
 
 TABS = [":material/space_dashboard: Overview", ":material/donut_large: Spending",

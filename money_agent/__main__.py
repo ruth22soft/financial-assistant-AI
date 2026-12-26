@@ -226,7 +226,9 @@ def copy_to_online(force: bool = False) -> int:
         return 2
     local = db.connect(DB_PATH)
     online = db.connect(config.DATABASE_URL)
-    already = sum(online.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("expenses", "income"))
+    # Every table the copy empties counts, not only expenses and income: budgets, your own categories and
+    # settings such as /off or /amharic would otherwise be replaced without a backup.
+    already = sum(online.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in db.TABLES if t != "traces")
     if already and not force:
         print(f"The online database already has {already} records. Nothing was copied. To replace them with the "
               "local ones, run again with --force (a copy of the online records is saved in data/backups first).")

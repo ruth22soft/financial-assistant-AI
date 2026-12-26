@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+from contextlib import contextmanager
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -226,6 +227,7 @@ class PgConnection:
         self._url = url
         self._lock = threading.RLock()  # Streamlit may use one session's connection from two threads
         self._conn = None
+        self._in_transaction = False
         self._open()
         self.executescript("SELECT pg_advisory_lock(424242);" + PG_SCHEMA + "SELECT pg_advisory_unlock(424242);")
 
@@ -244,7 +246,8 @@ class PgConnection:
                 with self._lock:
                     return self._conn.execute(sql, params or None)
             except self._psycopg.OperationalError:
-                if attempt == 2 or not self._conn.closed:
+                # Inside a transaction a retry on a new connection would save half the work: fail instead.
+                if attempt == 2 or self._in_transaction or not self._conn.closed:
                     raise
                 self._open()  # the connection was closed by the server: open a new one and retry
 
@@ -266,6 +269,19 @@ class PgConnection:
     def commit(self) -> None:
         """Nothing to do: every statement is already saved."""
 
+    @contextmanager
+    def transaction(self):
+        """Save everything inside together, or nothing if any statement fails (e.g. the connection drops)."""
+        with self._lock:
+            if self._conn.closed:
+                self._open()
+            self._in_transaction = True
+            try:
+                with self._conn.transaction():
+                    yield
+            finally:
+                self._in_transaction = False
+
     def close(self) -> None:
         self._conn.close()
 
@@ -276,7 +292,19 @@ BACKUPS_KEPT = 14  # daily copies; the oldest are removed
 
 def copy_records(source, target) -> dict[str, int]:
     """Copy every table from one database to another (either kind), keeping the row numbers.
-    The target's tables are emptied first. Returns how many rows each table got."""
+    The target's tables are emptied first. All or nothing: if anything fails, the target keeps what it had.
+    Returns how many rows each table got."""
+    if isinstance(target, PgConnection):
+        with target.transaction():
+            return _copy_tables(source, target)
+    try:
+        return _copy_tables(source, target)
+    except Exception:
+        target.rollback()
+        raise
+
+
+def _copy_tables(source, target) -> dict[str, int]:
     counts = {}
     for table in TABLES:
         rows = source.execute(f"SELECT * FROM {table}").fetchall()

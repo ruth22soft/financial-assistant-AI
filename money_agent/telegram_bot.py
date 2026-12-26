@@ -71,6 +71,9 @@ class TelegramBot:
         self.agent = agent
         self.chat_id = str(chat_id)
         self.api = api
+        # The message that carries the current Approve/Cancel buttons. A tap on an older message's buttons must
+        # not approve a newer request (a new message cancels the old request and may make another).
+        self.buttons_message_id: int | None = None
         self.fetch_file = fetch_file
         self.now = now
         self.offset: int | None = None
@@ -104,7 +107,9 @@ class TelegramBot:
         if buttons:
             params["reply_markup"] = {"inline_keyboard": [[{"text": "Approve", "callback_data": APPROVE},
                                                            {"text": "Cancel", "callback_data": CANCEL}]]}
-        self.api("sendMessage", **params)
+        sent = self.api("sendMessage", **params)
+        if buttons:
+            self.buttons_message_id = sent.get("message_id") if isinstance(sent, dict) else None
 
     # ---------------------------------------------------------- incoming updates
     def poll_once(self, wait: int = 25) -> None:
@@ -177,7 +182,9 @@ class TelegramBot:
         self.api("answerCallbackQuery", callback_query_id=query["id"])
         if str(query["message"]["chat"]["id"]) != self.chat_id:
             return
-        if not self.agent.pending:
+        tapped = query["message"].get("message_id")
+        stale = self.buttons_message_id is not None and tapped is not None and tapped != self.buttons_message_id
+        if not self.agent.pending or stale:
             self.say("That request has expired. Ask again if you still want it.")
             return
         approved = query.get("data") == APPROVE

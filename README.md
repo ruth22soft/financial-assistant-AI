@@ -16,6 +16,8 @@ It is an **agent**, not a chatbot: it decides which of its 14 tools to use, uses
 
 Built as the live demo for the webinar **"Building an Agentic AI Financial Assistant: From Expense Tracking to Intelligent Budgeting and Financial Decision-Making"** (26 December 2026). It runs on free AI: Google Gemini's free tier, or a local model through Ollama.
 
+**Presenting or reading for the first time?** The [docs](docs/README.md) follow the talk: [1. business](docs/1-business/README.md), [2. architecture and flow](docs/2-architecture/README.md) (with diagrams), [3. live demo](docs/3-live-demo/README.md), and [questions people ask](docs/questions.md).
+
 ![Money Assistant web app: chat on the left, budget dashboard on the right](docs/screenshot.png)
 
 ## What it does
@@ -33,7 +35,7 @@ Built as the live demo for the webinar **"Building an Agentic AI Financial Assis
 - **Messages you first:** on Telegram it sends a daily budget check and a Sunday summary without being asked, and you can chat with it, forward SMS or send receipt photos from your phone.
 - **Checks if a loan is affordable, and explains why:** ask *"Can I afford a 60,000 birr loan over 24 months?"* The agent gathers your answers, then a trained credit-risk scorecard (not the language model) gives the verdict. Every factor is shown in points, with what would help. See [Loan readiness](#loan-readiness-machine-learning-you-can-explain).
 - **Asks before it deletes:** the agent can only *request* a deletion. Nothing is removed until you tap **Approve**.
-- **Is measured, not just tested:** 39 labelled examples (including Amharic, salary SMS, guide questions, an off-topic question and a prompt-injection attempt) score how often the real model gets it right; the latest run (25 Dec 2026) passed all 39, after four cases were re-run: two had hit the free tier's rate limit, and two needed new expected dates once the sample receipt and SMS lost theirs. See [Measuring the agent](#measuring-the-agent).
+- **Is measured, not just tested:** 39 labelled examples (including Amharic, salary SMS, guide questions, an off-topic question and a prompt-injection attempt) score how often the real model gets it right; the latest run (26 Dec 2026) passed all 39, after one case that hit the free tier's rate limit was re-run. See [Measuring the agent](#measuring-the-agent).
 - **Shows its work, in plain words:** every step is listed under the reply as *What I did* ("Saved 200 birr under Transport", "Looked it up in the money guides"), with how long it took, so you can watch the agent loop happen. The technical details (model calls, tokens) are in `python -m money_agent stats`.
 - **Lets you see and edit its memory:** the **What I remember** panel lists every rule it has learned, each with a **Forget** button.
 
@@ -82,7 +84,7 @@ Python · Streamlit and Altair (web app and charts) · OpenAI-compatible API cli
 
 ## Quick start
 
-You need Python 3.10 or newer.
+You need Python 3.11 or newer (the tests run on 3.12).
 
 ```bash
 git clone https://github.com/ruth22soft/financial-assistant-AI.git
@@ -324,6 +326,7 @@ money_agent/
   telegram_bot.py      Telegram: chat from your phone, proactive messages, Approve buttons, /off and /on
   branding.py          white label: a partner's name, colours and guides
   ui_text.py           the web page's words in Amharic
+  freshness.py         redraws the open page when the bot adds something
   evals.py             scores the real AI model on labelled examples
   __main__.py          command line
 brands/                white-label brands (a sample: Brightway Bank, a made-up bank)
@@ -331,9 +334,10 @@ scripts/               install-bot-service.sh: keep the Telegram bot running in 
 knowledge/             the guide library the agent searches (plain Markdown: add a file to teach it more)
 ml/                    the credit dataset and the training script
 evals/                 the labelled examples (cases.json) and the latest results
-tests/                 145 tests, plus 32 that also run on PostgreSQL; a fake AI client means no key or internet is needed
+tests/                 152 tests, plus 32 that also run on PostgreSQL; a fake AI client means no key or internet is needed
 sample_data/           a sample receipt photo and bank SMS
-docs/                  screenshot and the loan model card
+docs/                  the talk's three parts: 1-business, 2-architecture (diagrams), 3-live-demo (script and checklist),
+                       questions.md, the loan model card and the screenshot
 ```
 
 ## Tests

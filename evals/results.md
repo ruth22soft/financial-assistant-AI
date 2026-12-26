@@ -1,6 +1,6 @@
 # Eval results
 
-Model `gemini-3.5-flash-lite`, 2026-12-25: **39 of 39 passed** (100%), 4.0 s per case on average. Four cases were re-run after the first run hit the free tier's rate limit and after the sample receipt and SMS lost their dates.
+Model `gemini-3.5-flash-lite`, 2026-12-26: **39 of 39 passed** (100%), 6.5 s per case on average. One case (guide-scam-pin) hit the free tier's rate limit (error 429) on the first run and passed when re-run.
 
 | Case | Result | Tools used | Why it failed |
 |---|---|---|---|

@@ -179,3 +179,34 @@ def test_bot_keeps_a_daily_copy_of_the_database(tmp_path, monkeypatch):
     bot.backup_once_a_day()
     bot.backup_once_a_day()
     assert [p.name for p in (tmp_path / "backups").iterdir()] == ["money-2026-11-18.db"]
+
+
+def test_an_old_approve_button_does_not_approve_a_newer_request():
+    """Request 1 is shown with buttons, a new message cancels it and makes request 2: tapping request 1's
+    Approve must not delete what request 2 asked about."""
+    ledger = Ledger(db.connect(":memory:"), today=lambda: date(2026, 11, 18))
+    agent = MoneyAgent(ledger, client=FakeClient([
+        completion(tool_calls=[call("c1", "delete_expense", {"expense_id": 1})]),
+        completion(content="Tap Approve to delete the taxi."),
+        completion(tool_calls=[call("c2", "delete_expense", {"expense_id": 2})]),
+        completion(content="Tap Approve to delete the rent."),
+    ]), model="m")
+    sent, ids = [], iter(range(100, 200))
+
+    def api(method, **params):
+        sent.append((method, params))
+        return {"message_id": next(ids)} if method == "sendMessage" else []
+
+    bot = TelegramBot(agent, str(ME), api=api, now=lambda: datetime(2026, 11, 18, 9, 0))
+    ledger.add_expense(200, "Transport")
+    ledger.add_expense(9000, "Rent & Utilities")
+    bot.handle(text(ME, "delete the taxi"))
+    first_buttons = bot.buttons_message_id
+    bot.handle(text(ME, "actually delete the rent"))
+    bot.handle({"callback_query": {"id": "q", "data": "approve",
+                                   "message": {"chat": {"id": ME}, "message_id": first_buttons}}})
+    assert len(ledger.list_expenses()["expenses"]) == 2                      # nothing deleted
+    assert "expired" in messages(sent)[-1]["text"]
+    bot.handle({"callback_query": {"id": "q2", "data": "approve",
+                                   "message": {"chat": {"id": ME}, "message_id": bot.buttons_message_id}}})
+    assert [e["category"] for e in ledger.list_expenses()["expenses"]] == ["Transport"]   # the rent went
